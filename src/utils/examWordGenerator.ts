@@ -43,14 +43,14 @@ function createTextRuns(text: string, bold = false, italic = false, underline = 
     }));
 }
 
-function createParagraph(runs: TextRun[], alignment = AlignmentType.LEFT, spacing = { after: 200 }) {
+function createParagraph(runs: TextRun[], alignment: any = AlignmentType.LEFT, spacing: any = { after: 200 }) {
     return new Paragraph({ children: runs, alignment, spacing });
 }
 
 export async function downloadExamWordFile(
   exams: Exam | Exam[], 
   viewMode: 'student' | 'teacher' = 'student',
-  schoolName: string = "TRƯỜNG THPT CHUYÊN TOÁN HỌC",
+  schoolName: string = "TRƯỜNG THPT LÊ HOÀNG CHIẾU",
   departmentName: string = "TỔ THI CỬ & KHẢO THÍ",
   examSubTitle: string = "ĐỀ THI ĐÁNH GIÁ NĂNG LỰC",
   schoolYear: string = "Năm học 2026 - 2027",

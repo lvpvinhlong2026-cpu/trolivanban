@@ -9,7 +9,7 @@ import { drawInlineTextWithMath } from "./pptxLayoutEngine";
 export async function downloadExamPptxFile(
   exam: Exam, 
   mode: 'student' | 'teacher' = 'student',
-  schoolName: string = "TRƯỜNG THPT CHUYÊN TOÁN HỌC",
+  schoolName: string = "TRƯỜNG THPT LÊ HOÀNG CHIẾU",
   departmentName: string = "TỔ THI CỬ & KHẢO THÍ",
   examSubTitle: string = "ĐỀ THI ĐÁNH GIÁ NĂNG LỰC",
   schoolYear: string = "Năm học 2026 - 2027",

@@ -42,18 +42,23 @@ async function callGeminiDirect(prompt: string, modelName: string, apiKey: strin
   return text;
 }
 
-export async function callGeminiAI(prompt: string, model = 'gemini-3-pro-preview', imageBase64?: string): Promise<string> {
+export async function callGeminiAI(prompt: string, model = 'gemini-2.5-flash', imageBase64?: string): Promise<string> {
   const clientApiKey = localStorage.getItem('gemini_api_key');
-  const preferredModel = localStorage.getItem('gemini_preferred_model') || model;
+  let preferredModel = localStorage.getItem('gemini_preferred_model') || model;
+  const validModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3-flash-preview', 'gemini-3-pro-preview'];
+  if (!validModels.includes(preferredModel) || preferredModel === 'gemini-3-pro-preview') {
+    preferredModel = 'gemini-2.5-flash';
+    localStorage.setItem('gemini_preferred_model', preferredModel);
+  }
 
   // Build the fallback pool
   const rawPool = [
     preferredModel,
-    'gemini-3-flash-preview',
-    'gemini-3-pro-preview',
     'gemini-2.5-flash',
+    'gemini-2.0-flash',
     'gemini-1.5-flash',
-    'gemini-1.5-pro'
+    'gemini-3-flash-preview',
+    'gemini-3-pro-preview'
   ];
   const modelPool = Array.from(new Set(rawPool));
 

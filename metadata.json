@@ -1,6 +1,6 @@
 {
-  "name": "Hệ thống Hỗ trợ Giáo viên Toán AI",
-  "description": "Chuyển đổi Word/MathType sang LaTeX, tạo đề thi phân hóa 10-6-4, giao bài qua QR, chấm điểm tự động và phân tích học tập bằng AI.",
+  "name": "TRỢ LÝ VĂN BẢN & SỐ HÓA TÀI LIỆU",
+  "description": "Bóc tách PDF/Word sang LaTeX chuẩn OCR AI, Tách & Ghép trang PDF Offline, Chuẩn hóa đề thi trắc nghiệm & phiếu chấm, Thiết kế Poster Thông báo & Infographic bằng Gemini AI.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

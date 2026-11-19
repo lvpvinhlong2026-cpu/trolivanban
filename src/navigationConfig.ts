@@ -1,0 +1,195 @@
+import {
+  FileText,
+  Scissors,
+  BarChart3,
+  HelpCircle,
+  Files,
+  Palette,
+  LayoutGrid,
+  Sparkles,
+  Video,
+  ImageIcon,
+  Megaphone,
+  Brain,
+  type LucideIcon,
+} from 'lucide-react';
+
+export type TabId =
+  | 'pdf'
+  | 'pdfsplit'
+  | 'prompt_concept'
+  | 'prompt_notebook'
+  | 'prompt_poster'
+  | 'mindmap'
+  | 'infographic'
+  | 'guide';
+
+export type CategoryId = 'all' | 'docs' | 'prompt' | 'visual' | 'help';
+
+export interface TabConfig {
+  id: TabId;
+  label: string;
+  shortLabel: string;
+  sub: string;
+  category: 'docs' | 'prompt' | 'visual' | 'help';
+  icon: LucideIcon;
+  badge: string;
+  badgeVariant: 'ai' | 'offline' | 'standard' | 'creative' | 'info';
+  keywords: string[];
+}
+
+export interface CategoryConfig {
+  id: CategoryId;
+  label: string;
+  shortLabel: string;
+  sub: string;
+  icon: LucideIcon;
+  colorName: 'teal' | 'indigo' | 'amber' | 'slate';
+  count: number;
+}
+
+export const CATEGORIES: CategoryConfig[] = [
+  {
+    id: 'docs',
+    label: 'Văn Bản & PDF',
+    shortLabel: 'Văn Bản & PDF',
+    sub: 'Bóc tách LaTeX, OCR công thức & Tách ghép PDF',
+    icon: Files,
+    colorName: 'teal',
+    count: 2,
+  },
+  {
+    id: 'prompt',
+    label: 'Trợ Lý Viết Prompt AI',
+    shortLabel: 'Prompt AI',
+    sub: 'Viết prompt tạo ảnh khái niệm, video NotebookLM & poster thông báo',
+    icon: Sparkles,
+    colorName: 'indigo',
+    count: 3,
+  },
+  {
+    id: 'visual',
+    label: 'Đồ Họa & Trực Quan',
+    shortLabel: 'Đồ Họa & Trực Quan',
+    sub: 'Sơ đồ tư duy Markmap & Infographic trực quan bài giảng',
+    icon: Palette,
+    colorName: 'amber',
+    count: 2,
+  },
+  {
+    id: 'help',
+    label: 'Hướng Dẫn & Trợ Giúp',
+    shortLabel: 'Trợ Giúp',
+    sub: 'Tài liệu hướng dẫn & phím tắt sử dụng',
+    icon: HelpCircle,
+    colorName: 'slate',
+    count: 1,
+  },
+  {
+    id: 'all',
+    label: 'Tất Cả Công Cụ',
+    shortLabel: 'Tất Cả',
+    sub: 'Xem toàn bộ 7 công cụ văn bản, prompt & trực quan',
+    icon: LayoutGrid,
+    colorName: 'teal',
+    count: 7,
+  },
+];
+
+export const TABS: TabConfig[] = [
+  // --- NHÓM 1: VĂN BẢN & PDF ---
+  {
+    id: 'pdf',
+    label: 'Bóc tách PDF/Word sang LaTeX',
+    shortLabel: 'Bóc tách LaTeX',
+    sub: 'Chuyển MathType & OMML sang LaTeX chuẩn, OCR AI từ ảnh/PDF',
+    category: 'docs',
+    icon: FileText,
+    badge: 'OCR AI',
+    badgeVariant: 'ai',
+    keywords: ['pdf', 'word', 'docx', 'latex', 'mathtype', 'omml', 'toán', 'ocr', 'bóc tách', 'công thức'],
+  },
+  {
+    id: 'pdfsplit',
+    label: 'Tách & Ghép trang PDF',
+    shortLabel: 'Tách/Ghép PDF',
+    sub: 'Cắt nhỏ, ghép nối tài liệu học tập & đề thi offline tốc độ cao',
+    category: 'docs',
+    icon: Scissors,
+    badge: 'Offline',
+    badgeVariant: 'offline',
+    keywords: ['pdf', 'tách', 'ghép', 'cắt trang', 'gộp file', 'xoay trang', 'tài liệu', 'đề thi', 'offline'],
+  },
+
+  // --- NHÓM 2: TRỢ LÝ VIẾT PROMPT AI ---
+  {
+    id: 'prompt_concept',
+    label: 'Prompt Ảnh Khái Niệm',
+    shortLabel: 'Ảnh Khái Niệm',
+    sub: 'Viết prompt tạo ảnh chơi chữ, ẩn dụ trực quan để dán vào Gemini / ChatGPT',
+    category: 'prompt',
+    icon: ImageIcon,
+    badge: 'Copy Prompt',
+    badgeVariant: 'ai',
+    keywords: ['prompt', 'ảnh khái niệm', 'chơi chữ', 'wordplay', 'ẩn dụ', 'gemini', 'chatgpt', 'midjourney', 'dalle', 'tạo ảnh'],
+  },
+  {
+    id: 'prompt_notebook',
+    label: 'Prompt Video NotebookLM',
+    shortLabel: 'Video NotebookLM',
+    sub: 'Tạo prompt chuẩn tùy chỉnh video overview lý thuyết, không bài tập cho NotebookLM',
+    category: 'prompt',
+    icon: Video,
+    badge: 'NotebookLM',
+    badgeVariant: 'ai',
+    keywords: ['notebooklm', 'video', 'tổng quan', 'lý thuyết', 'định nghĩa', 'định lý', 'google', 'prompt video', 'sách giáo khoa'],
+  },
+  {
+    id: 'prompt_poster',
+    label: 'Prompt Poster Thông Báo',
+    shortLabel: 'Poster Thông Báo',
+    sub: 'Viết prompt tạo ảnh poster thông báo, sự kiện học đường để dán vào Gemini / ChatGPT / Canva',
+    category: 'prompt',
+    icon: Megaphone,
+    badge: 'Copy Prompt',
+    badgeVariant: 'ai',
+    keywords: ['prompt', 'poster', 'thông báo', 'sự kiện', 'khai giảng', 'vinh danh', 'stem', '20/11', 'học đường', 'canva', 'gemini', 'chatgpt'],
+  },
+
+  // --- NHÓM 3: ĐỒ HỌA & TRỰC QUAN ---
+  {
+    id: 'mindmap',
+    label: 'Sơ đồ Tư duy Bài học',
+    shortLabel: 'Sơ đồ Tư duy',
+    sub: 'Markmap tóm tắt kiến thức chương, bài học từ PDF hoặc văn bản',
+    category: 'visual',
+    icon: Brain,
+    badge: 'Markmap',
+    badgeVariant: 'ai',
+    keywords: ['sơ đồ', 'tư duy', 'mindmap', 'markmap', 'bài học', 'tóm tắt', 'kiến thức', 'cấu trúc', 'cây', 'pdf'],
+  },
+  {
+    id: 'infographic',
+    label: 'Tạo Infographic',
+    shortLabel: 'Tạo Infographic',
+    sub: 'Trực quan hóa bảng biểu, số liệu & tóm tắt sơ đồ quy trình',
+    category: 'visual',
+    icon: BarChart3,
+    badge: 'Đồ họa AI',
+    badgeVariant: 'creative',
+    keywords: ['infographic', 'đồ họa', 'trực quan', 'sơ đồ', 'biểu đồ', 'tóm tắt', 'bảng biểu', 'quy trình'],
+  },
+
+  // --- NHÓM 4: TRỢ GIÚP ---
+  {
+    id: 'guide',
+    label: 'Hướng dẫn sử dụng',
+    shortLabel: 'Hướng Dẫn',
+    sub: 'Tài liệu hướng dẫn, mẹo dùng AI & phím tắt hệ thống',
+    category: 'help',
+    icon: HelpCircle,
+    badge: 'Trợ giúp',
+    badgeVariant: 'info',
+    keywords: ['hướng dẫn', 'trợ giúp', 'help', 'video', 'phím tắt', 'faq', 'tài liệu', 'cách dùng'],
+  },
+];
