@@ -34,7 +34,6 @@ import {
 import { AppData } from './types';
 import { getStoredData, saveStoredData, exportBackup, importBackup } from './utils/dataStore';
 import SettingsForm from './components/SettingsForm';
-import LvpEcosystemMenu from './components/LvpEcosystemMenu';
 import TabLoadingSkeleton from './components/TabLoadingSkeleton';
 import QuickSearchModal from './components/QuickSearchModal';
 import SystemHubModal from './components/SystemHubModal';
@@ -90,12 +89,12 @@ export default function App() {
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('gemini_api_key') || '');
   const [preferredModel, setPreferredModel] = useState<string>(() => {
     const saved = localStorage.getItem('gemini_preferred_model');
-    const validModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3-flash-preview', 'gemini-3-pro-preview'];
-    if (saved && validModels.includes(saved) && saved !== 'gemini-3-pro-preview') {
+    const validModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.5-flash'];
+    if (saved && validModels.includes(saved)) {
       return saved;
     }
-    localStorage.setItem('gemini_preferred_model', 'gemini-2.5-flash');
-    return 'gemini-2.5-flash';
+    localStorage.setItem('gemini_preferred_model', 'gemini-2.0-flash');
+    return 'gemini-2.0-flash';
   });
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showKeyRequiredModal, setShowKeyRequiredModal] = useState<boolean>(false);
@@ -575,9 +574,6 @@ export default function App() {
               <span className="font-mono">{preferredModel.replace('gemini-', '').replace('-preview', '')}</span>
             </button>
 
-            {/* LVP Ecosystem Menu */}
-            <LvpEcosystemMenu />
-
             {/* Backup / Export */}
             <div className="hidden sm:flex items-center gap-0.5 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
               <button
@@ -676,6 +672,13 @@ export default function App() {
               {visitedTabs.has('prompt_poster') && (
                 <div className={activeTab === 'prompt_poster' ? 'block animate-fade-in' : 'hidden'}>
                   <PromptAssistantView apiKey={apiKey} model={preferredModel} initialMode="poster" />
+                </div>
+              )}
+
+              {/* 5b. TRỢ LÝ VIẾT PROMPT AI - MINH HỌA TOÁN THỰC TẾ */}
+              {visitedTabs.has('prompt_math') && (
+                <div className={activeTab === 'prompt_math' ? 'block animate-fade-in' : 'hidden'}>
+                  <PromptAssistantView apiKey={apiKey} model={preferredModel} initialMode="math_realworld" />
                 </div>
               )}
 

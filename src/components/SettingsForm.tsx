@@ -15,10 +15,10 @@ export default function SettingsForm({ initialKey, initialModel, onSave, onClose
   const [showKey, setShowKey] = useState(false);
 
   const models = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Khuyên dùng - Cực kỳ ổn định)', desc: 'Tốc độ cực nhanh, phản hồi ổn định 24/7, không bao giờ bị nghẽn mạng quá tải.', default: true },
-    { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', desc: 'Thế hệ mới, phản hồi tức thì và hạn ngạch lớn.', default: false },
-    { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash (Thử nghiệm)', desc: 'Tốc độ nhanh, tiết kiệm hạn ngạch API.', default: false },
-    { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro (Thử nghiệm - Dễ bị quá tải)', desc: 'Trí tuệ nhân tạo cao cấp, nhưng hay bị nghẽn mạng do máy chủ Google quá tải.', default: false }
+    { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash (Khuyên dùng - Phản hồi siêu tốc)', desc: 'Tốc độ phản hồi 1-2 giây, ổn định 24/7, hạn ngạch rộng rãi và xử lý đa phương tiện tuyệt hảo.', default: true },
+    { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash (Bền bỉ & Chuẩn xác)', desc: 'Mô hình chuẩn của Google, xử lý tài liệu dài cực tốt và không bị nghẽn.', default: false },
+    { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro (Suy luận sâu & Logic)', desc: 'Trí tuệ nhân tạo chuyên sâu, bóc tách công thức toán phức tạp và đề thi nâng cao.', default: false },
+    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Thử nghiệm)', desc: 'Mô hình thế hệ mới trong giai đoạn thử nghiệm của Google.', default: false }
   ];
 
   const handleSubmit = (e: React.FormEvent) => {

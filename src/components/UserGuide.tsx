@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   CheckCircle2,
   Megaphone,
-  Brain
+  Brain,
+  Compass
 } from 'lucide-react';
 
 interface GuideSection {
@@ -172,6 +173,36 @@ export default function UserGuide() {
                 <li><strong>Chừa sẵn khoảng trống cho chữ (Negative Space):</strong> AI chỉ đạo bố cục chừa sẵn các vùng an toàn để thầy cô dễ dàng chèn tiêu đề, thông tin vào bằng Canva hoặc PowerPoint.</li>
                 <li><strong>Đa dạng phong cách & Tỉ lệ:</strong> Hỗ trợ khung dọc (in ấn A3/A4, standee), khung ngang (LED sân khấu, backdrop) và khung vuông (bài đăng fanpage).</li>
                 <li><strong>Tích hợp liên kết mở nhanh:</strong> Sao chép prompt và mở trực tiếp Gemini, ChatGPT, Canva hoặc Midjourney chỉ với một cú nhấp chuột.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )
+    },
+
+    {
+      id: 'prompt_math',
+      title: 'Minh Họa Bài Toán Thực Tế',
+      icon: <Compass size={18} />,
+      content: (
+        <div className="space-y-5">
+          <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h2 className="text-2xl font-black text-slate-900 dark:text-slate-100">
+              Tạo Ảnh & Prompt Minh Họa Bài Toán Thực Tế
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Biên soạn câu lệnh tạo hình ảnh trực quan cho các bài toán ứng dụng thực tế theo chuẩn chương trình GDPT 2018 (lượng giác bóng nắng, hải đăng, vòm parabol, hình chóp lều bạt, tích phân, đạo hàm).
+            </p>
+          </div>
+
+          <div className="space-y-4 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <div className="p-4 bg-teal-50 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800 rounded-2xl space-y-2">
+              <h4 className="font-bold text-teal-900 dark:text-teal-200 text-sm">Tính năng nổi bật:</h4>
+              <ul className="list-disc pl-5 space-y-1.5">
+                <li><strong>Kho bài toán mẫu 1-Click:</strong> Cung cấp sẵn các dạng bài thực tế điển hình (bóng nắng tháp cao, góc hạ hải đăng, cổng vòm parabol, lều bạt hình chóp, hoa viên elip).</li>
+                <li><strong>Đọc đề từ ảnh (OCR AI):</strong> Thầy cô có thể chụp ảnh đề bài trong sách giáo khoa hoặc đề thi tải lên để AI tự động trích xuất nội dung đề bài.</li>
+                <li><strong>Đường dóng kích thước & Góc toán học:</strong> Tùy chọn chỉ đạo AI vẽ đường nét đứt, mũi tên đo khoảng cách và góc nâng/hạ giúp học sinh dễ dàng liên hệ với công thức toán.</li>
+                <li><strong>Xem trước ảnh trực tiếp & Phím tắt tiện ích:</strong> Tự động vẽ tranh xem trước bằng Flux AI, tải ảnh về máy hoặc mở trực tiếp Canva, Google Gemini, ChatGPT, Bing Creator.</li>
               </ul>
             </div>
           </div>

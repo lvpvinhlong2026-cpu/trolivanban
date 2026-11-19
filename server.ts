@@ -75,16 +75,13 @@ async function startServer() {
       // Đưa model đã hoạt động thành công lên đầu danh sách để ưu tiên
       const basePool = [
         model, 
-        "gemini-2.5-flash", 
-        "gemini-2.0-flash",
+        "gemini-2.0-flash", 
         "gemini-1.5-flash",
-        "gemini-3-flash-preview",
-        "gemini-3.5-flash",
-        "gemini-3-pro-preview",
+        "gemini-2.5-flash",
         "gemini-1.5-pro"
       ];
       
-      const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool));
+      const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool)).filter(Boolean) as string[];
       let allErrors: string[] = [];
 
       for (const modelName of MODELS_POOL) {
@@ -115,9 +112,6 @@ async function startServer() {
         } catch (err: any) {
           console.warn(`Lỗi khi gọi model ${modelName}:`, err.message || err);
           allErrors.push(`[${modelName}]: ${err.message || err}`);
-          
-          // Nghỉ 1 giây trước khi thử model tiếp theo để lách luật chống Spam (Burst limit)
-          await new Promise(r => setTimeout(r, 1000));
         }
       }
 
@@ -391,49 +385,36 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
 
       const basePool = [
         model, 
-        "gemini-2.5-flash", 
         "gemini-2.0-flash", 
         "gemini-1.5-flash", 
-        "gemini-3-flash-preview",
-        "gemini-3.5-flash",
-        "gemini-3-pro-preview",
+        "gemini-2.5-flash", 
         "gemini-1.5-pro"
       ];
       const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool)).filter(Boolean) as string[];
       let lastError: any = null;
-      const MAX_RETRIES = 3;
 
-      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-        for (const modelName of MODELS_POOL) {
-          try {
-            const client = getGeminiClient(apiKey, modelName);
-            const response = await client.models.generateContent({
-              model: modelName,
-              contents: contentsArray,
-              config: {
-                temperature: 0.7, // Tăng lên 0.7 để AI linh hoạt giải thích dài, tránh bị cắt cụt do lặp từ
-                maxOutputTokens: 8192,
-              }
-            });
-
-            if (response && response.text) {
-              const textValue = typeof (response as any).text === 'function' ? await (response as any).text() : response.text;
-              workingModelCache[clientKeyToUse] = modelName;
-              const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
-              const isFinished = finishReason !== 'MAX_TOKENS';
-              return res.json({ text: textValue, finishReason, isFinished });
+      for (const modelName of MODELS_POOL) {
+        try {
+          const client = getGeminiClient(apiKey, modelName);
+          const response = await client.models.generateContent({
+            model: modelName,
+            contents: contentsArray,
+            config: {
+              temperature: 0.7,
+              maxOutputTokens: 8192,
             }
-          } catch (err: any) {
-            console.warn(`Lỗi khi gọi model ${modelName} cho xử lý file (Lần thử ${attempt}):`, err.message || err);
-            lastError = err;
-            // Continue to next model if available
+          });
+
+          if (response && response.text) {
+            const textValue = typeof (response as any).text === 'function' ? await (response as any).text() : response.text;
+            workingModelCache[clientKeyToUse] = modelName;
+            const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
+            const isFinished = finishReason !== 'MAX_TOKENS';
+            return res.json({ text: textValue, finishReason, isFinished });
           }
-        }
-        
-        // If all models failed in this attempt, wait before retrying
-        if (attempt < MAX_RETRIES) {
-          console.log(`Đang chờ thử lại (Lần ${attempt + 1})...`);
-          await new Promise(resolve => setTimeout(resolve, attempt * 2000)); // 2s, 4s, 6s...
+        } catch (err: any) {
+          console.warn(`Lỗi khi gọi model ${modelName} cho xử lý file:`, err.message || err);
+          lastError = err;
         }
       }
 

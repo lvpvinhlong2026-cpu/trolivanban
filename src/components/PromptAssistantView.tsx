@@ -27,15 +27,17 @@ import {
   Palette,
   LayoutTemplate
 } from 'lucide-react';
+import MathIllustrationView from './MathIllustrationView';
+import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
 
 interface Props {
   apiKey: string;
   model: string;
-  initialMode?: 'concept' | 'notebook' | 'poster';
+  initialMode?: 'concept' | 'notebook' | 'poster' | 'math_realworld';
 }
 
 export default function PromptAssistantView({ apiKey, model, initialMode = 'concept' }: Props) {
-  const [activeMode, setActiveMode] = useState<'concept' | 'notebook' | 'poster'>(initialMode);
+  const [activeMode, setActiveMode] = useState<'concept' | 'notebook' | 'poster' | 'math_realworld'>(initialMode);
 
   useEffect(() => {
     if (initialMode) {
@@ -152,23 +154,7 @@ NHIỆM VỤ CỦA BẠN: Hãy sinh ra 3 phần rõ ràng theo đúng format sau
 [PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH] (Dùng để copy dán vào Midjourney, DALL-E 3, Flux, Bing Image Creator):
 (Đoạn prompt tiếng Anh tối ưu, sử dụng các từ khóa chất lượng cao như: 8k resolution, cinematic lighting, masterpiece, clean solid background, vivid colors... Có gắn từ khóa phong cách tương ứng).`;
 
-      const response = await fetch('/api/gemini', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: promptToAi,
-          model: model || 'gemini-2.5-flash',
-          apiKey: apiKey
-        })
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Lỗi khi gọi máy chủ AI.');
-      }
-
-      const data = await response.json();
-      const fullText: string = data.text || '';
+      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
 
       // Tách các phần kết quả
       const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
@@ -279,27 +265,12 @@ Hãy viết bản Prompt theo phong cách chỉ đạo trực tiếp cho AI củ
 
 Hãy xuất thẳng bản Prompt hoàn chỉnh này bằng tiếng Việt để người dùng bấm copy là dùng được ngay!`;
 
-        const response = await fetch('/api/convert-pdf', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            pdfBase64: base64,
-            mimeType: firstFile.type || 'application/pdf',
-            parsingMode: 'video_prompt',
-            customPrompt: customPrompt,
-            model: model || 'gemini-2.5-flash',
-            apiKey: apiKey,
-            textContent: notebookLessonText
-          })
-        });
-
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi khi phân tích tài liệu.');
-        }
-
-        const data = await response.json();
-        setGeneratedNotebookPrompt(data.text || '');
+        const fullText = await callGeminiWithFiles(
+          customPrompt + (notebookLessonText ? `\n\nNội dung văn bản bổ trợ:\n${notebookLessonText}` : ''),
+          [{ base64, mimeType: firstFile.type || 'application/pdf' }],
+          { model: model || 'gemini-2.0-flash', apiKey }
+        );
+        setGeneratedNotebookPrompt(fullText || '');
       } else {
         // Chỉ có text
         setNotebookStatus('Đang xử lý nội dung văn bản...');
@@ -319,23 +290,8 @@ ${notebookExtraPrompt ? `4. Yêu cầu bổ sung từ giáo viên: ${notebookExt
 
 Hãy xuất thẳng bản Prompt hoàn chỉnh này bằng tiếng Việt (có các mục rõ ràng: Mục tiêu video, Kiến thức cốt lõi, Mô tả trực quan, Lưu ý không giải bài tập) để người dùng bấm copy là dùng được ngay!`;
 
-        const response = await fetch('/api/gemini', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: promptToAi,
-            model: model || 'gemini-2.5-flash',
-            apiKey: apiKey
-          })
-        });
-
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi khi gọi máy chủ AI.');
-        }
-
-        const data = await response.json();
-        setGeneratedNotebookPrompt(data.text || '');
+        const fullText = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
+        setGeneratedNotebookPrompt(fullText || '');
       }
     } catch (err: any) {
       setNotebookError(err.message || 'Có lỗi xảy ra khi tạo prompt.');
@@ -453,23 +409,7 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
 [PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH CHUYÊN NGHIỆP] (Dùng để copy dán vào Midjourney, DALL-E 3, Flux, Bing Image Creator, Canva AI):
 (Đoạn prompt tiếng Anh tối ưu với các thuật ngữ đồ họa cao cấp: professional school event poster design, bold layout, clean central/top negative space for typography, stunning visual elements, cinematic lighting, 8k resolution, graphic design masterpiece, vivid aesthetic ${arTag}).`;
 
-      const response = await fetch('/api/gemini', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: promptToAi,
-          model: model || 'gemini-2.5-flash',
-          apiKey: apiKey
-        })
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Lỗi khi gọi máy chủ AI.');
-      }
-
-      const data = await response.json();
-      const fullText: string = data.text || '';
+      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
 
       const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
       const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
@@ -1440,6 +1380,13 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
             )}
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          4. NỘI DUNG CHẾ ĐỘ 4: TẠO ẢNH MINH HỌA BÀI TOÁN THỰC TẾ
+      ====================================================================== */}
+      {activeMode === 'math_realworld' && (
+        <MathIllustrationView apiKey={apiKey} model={model} />
       )}
 
     </div>

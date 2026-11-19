@@ -11,6 +11,7 @@ import {
   ImageIcon,
   Megaphone,
   Brain,
+  Compass,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -20,6 +21,7 @@ export type TabId =
   | 'prompt_concept'
   | 'prompt_notebook'
   | 'prompt_poster'
+  | 'prompt_math'
   | 'mindmap'
   | 'infographic'
   | 'guide';
@@ -62,10 +64,10 @@ export const CATEGORIES: CategoryConfig[] = [
     id: 'prompt',
     label: 'Trợ Lý Viết Prompt AI',
     shortLabel: 'Prompt AI',
-    sub: 'Viết prompt tạo ảnh khái niệm, video NotebookLM & poster thông báo',
+    sub: 'Viết prompt tạo ảnh khái niệm, video NotebookLM, poster & minh họa toán thực tế',
     icon: Sparkles,
     colorName: 'indigo',
-    count: 3,
+    count: 4,
   },
   {
     id: 'visual',
@@ -89,10 +91,10 @@ export const CATEGORIES: CategoryConfig[] = [
     id: 'all',
     label: 'Tất Cả Công Cụ',
     shortLabel: 'Tất Cả',
-    sub: 'Xem toàn bộ 7 công cụ văn bản, prompt & trực quan',
+    sub: 'Xem toàn bộ 8 công cụ văn bản, prompt & trực quan',
     icon: LayoutGrid,
     colorName: 'teal',
-    count: 7,
+    count: 8,
   },
 ];
 
@@ -154,6 +156,17 @@ export const TABS: TabConfig[] = [
     badge: 'Copy Prompt',
     badgeVariant: 'ai',
     keywords: ['prompt', 'poster', 'thông báo', 'sự kiện', 'khai giảng', 'vinh danh', 'stem', '20/11', 'học đường', 'canva', 'gemini', 'chatgpt'],
+  },
+  {
+    id: 'prompt_math',
+    label: 'Minh Họa Toán Thực Tế',
+    shortLabel: 'Ảnh Toán Thực Tế',
+    sub: 'Tạo prompt ảnh minh họa bài toán thực tế (bóng nắng, hải đăng, parabol, hình không gian)',
+    category: 'prompt',
+    icon: Compass,
+    badge: 'Toán Thực Tế',
+    badgeVariant: 'ai',
+    keywords: ['toán thực tế', 'bài toán thực tế', 'minh họa', 'ảnh toán', 'prompt', 'bóng nắng', 'hải đăng', 'parabol', 'hình không gian', 'đạo hàm', 'tích phân', 'lượng giác'],
   },
 
   // --- NHÓM 3: ĐỒ HỌA & TRỰC QUAN ---

@@ -3,111 +3,205 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export interface GeminiFileInput {
+  base64: string;
+  mimeType: string;
+}
+
 /**
- * Gọi API Gemini thông qua máy chủ Express proxy (/api/gemini)
+ * Danh sách model Gemini ổn định & phổ biến nhất
+ * gemini-2.0-flash: Tốc độ phản hồi cực nhanh (1-2s), hạn ngạch lớn, phù hợp đa phương tiện
+ * gemini-1.5-flash: Rất ổn định, bền bỉ
+ * gemini-1.5-pro: Khả năng suy luận logic chuyên sâu
  */
-async function callGeminiDirect(prompt: string, modelName: string, apiKey: string, imageBase64?: string): Promise<string> {
+export const DEFAULT_GEMINI_MODELS = [
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'gemini-2.5-flash',
+  'gemini-1.5-pro'
+];
+
+/**
+ * Gọi trực tiếp Google Gemini API (v1beta) từ trình duyệt
+ * Bỏ qua proxy máy chủ, tốc độ tức thì 1-2 giây, hoạt động 100% trên Vercel và localhost
+ */
+export async function callGeminiDirectWithFiles(
+  prompt: string,
+  modelName: string,
+  apiKey: string,
+  files?: GeminiFileInput[],
+  temperature = 0.7
+): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
-  
+
   const parts: any[] = [{ text: prompt }];
-  if (imageBase64) {
-    const match = imageBase64.match(/^data:(image\/[a-zA-Z]*);base64,/);
-    const mimeType = match ? match[1] : "image/jpeg";
-    const data = imageBase64.replace(/^data:image\/[a-zA-Z]*;base64,/, "");
-    parts.push({ inlineData: { mimeType, data } });
+
+  if (files && files.length > 0) {
+    for (const file of files) {
+      if (!file || !file.base64) continue;
+      let cleanBase64 = file.base64;
+      let mimeType = file.mimeType || 'image/jpeg';
+
+      const match = cleanBase64.match(/^data:([^;]+);base64,/);
+      if (match) {
+        mimeType = match[1];
+        cleanBase64 = cleanBase64.replace(/^data:[^;]+;base64,/, '');
+      }
+
+      parts.push({
+        inlineData: {
+          mimeType: mimeType,
+          data: cleanBase64
+        }
+      });
+    }
   }
 
   const response = await fetch(url, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify({
       contents: [{ parts }],
-      generationConfig: { temperature: 0.7 }
+      generationConfig: {
+        temperature: temperature,
+        maxOutputTokens: 8192
+      }
     })
   });
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    const errorMessage = errorData.error?.message || `HTTP ${response.status}`;
+    const errorMessage = errorData.error?.message || `Lỗi HTTP ${response.status}`;
     throw new Error(errorMessage);
   }
 
   const data = await response.json();
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) {
-    throw new Error("Không có phản hồi từ mô hình AI.");
+    throw new Error('Mô hình AI trả về nội dung rỗng.');
   }
+
   return text;
 }
 
-export async function callGeminiAI(prompt: string, model = 'gemini-2.5-flash', imageBase64?: string): Promise<string> {
-  const clientApiKey = localStorage.getItem('gemini_api_key');
-  let preferredModel = localStorage.getItem('gemini_preferred_model') || model;
-  const validModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3-flash-preview', 'gemini-3-pro-preview'];
-  if (!validModels.includes(preferredModel) || preferredModel === 'gemini-3-pro-preview') {
-    preferredModel = 'gemini-2.5-flash';
-    localStorage.setItem('gemini_preferred_model', preferredModel);
+/**
+ * Gọi AI Gemini với cơ chế bộ nhớ đệm (Working Model Memory Cache)
+ * Tự động ghi nhớ model nào chạy thành công để lần sau gọi NGAY LẬP TỨC trong 1-2s,
+ * không cần thử qua các model bị nghẽn hay deprecated.
+ */
+export async function callGeminiAI(
+  prompt: string,
+  model?: string,
+  imageBase64?: string
+): Promise<string> {
+  const files: GeminiFileInput[] = [];
+  if (imageBase64) {
+    const match = imageBase64.match(/^data:([^;]+);base64,/);
+    const mimeType = match ? match[1] : 'image/jpeg';
+    files.push({ base64: imageBase64, mimeType });
   }
 
-  // Build the fallback pool
+  return await callGeminiWithFiles(prompt, files, { model });
+}
+
+export async function callGeminiWithFiles(
+  prompt: string,
+  files: GeminiFileInput[] = [],
+  options: { model?: string; apiKey?: string; temperature?: number } = {}
+): Promise<string> {
+  const clientApiKey = options.apiKey || localStorage.getItem('gemini_api_key') || '';
+  const preferredModel = options.model || localStorage.getItem('gemini_preferred_model') || 'gemini-2.0-flash';
+  const cachedWorkingModel = localStorage.getItem('working_gemini_model');
+
+  // Danh sách model ưu tiên theo thứ tự tốc độ & độ ổn định
   const rawPool = [
+    cachedWorkingModel,
     preferredModel,
-    'gemini-2.5-flash',
     'gemini-2.0-flash',
     'gemini-1.5-flash',
-    'gemini-3-flash-preview',
-    'gemini-3-pro-preview'
-  ];
-  const modelPool = Array.from(new Set(rawPool));
+    'gemini-2.5-flash',
+    'gemini-1.5-pro'
+  ].filter(Boolean) as string[];
 
+  const modelPool = Array.from(new Set(rawPool));
   let lastError: any = null;
 
-  // Case A: User has client-side API Key - Call direct Google API
+  // PHƯƠNG ÁN 1: Nếu người dùng đã nhập API Key -> Gọi TRỰC TIẾP Google API (Tốc độ tối đa, chạy mọi nơi kể cả Vercel)
   if (clientApiKey && clientApiKey.trim()) {
     for (const modelName of modelPool) {
       try {
-        const text = await callGeminiDirect(prompt, modelName, clientApiKey.trim(), imageBase64);
+        const text = await callGeminiDirectWithFiles(
+          prompt,
+          modelName,
+          clientApiKey.trim(),
+          files,
+          options.temperature ?? 0.7
+        );
+        // Lưu lại model này vì nó đã phản hồi thành công tức thì
+        localStorage.setItem('working_gemini_model', modelName);
         return text;
       } catch (err: any) {
-        console.warn(`Lỗi khi gọi model ${modelName} bằng Client API Key:`, err.message || err);
+        console.warn(`Lỗi khi gọi model ${modelName} trực tiếp:`, err.message || err);
         lastError = err;
       }
     }
-    // If all models failed, throw the error
-    throw new Error(`Tất cả model đều thất bại. Lỗi cuối cùng: ${lastError?.message || lastError}`);
+    // Nếu gọi trực tiếp thất bại hoàn toàn và có lỗi quota/key
+    const errorMsg = lastError?.message || 'Không thể gọi AI trực tiếp.';
+    if (errorMsg.includes('API_KEY_INVALID') || errorMsg.includes('key not valid')) {
+      throw new Error('Khóa API Key của bạn không hợp lệ. Vui lòng vào Cấu hình (góc trên bên phải) để kiểm tra lại API Key từ Google AI Studio.');
+    }
   }
 
-  // Case B: No client-side API Key - Fallback to Express Proxy
+  // PHƯƠNG ÁN 2: Thử gọi qua máy chủ Proxy nội bộ (/api/gemini hoặc /api/convert-pdf)
   for (const modelName of modelPool) {
     try {
-      const response = await fetch('/api/gemini', {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ prompt, model: modelName, imageBase64 }),
-      });
+      let response: Response;
+      if (files.length > 0) {
+        response = await fetch('/api/convert-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            files: files,
+            customPrompt: prompt,
+            model: modelName,
+            apiKey: clientApiKey
+          })
+        });
+      } else {
+        response = await fetch('/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt,
+            model: modelName,
+            apiKey: clientApiKey
+          })
+        });
+      }
 
-      if (!response.ok) {
+      if (response.ok) {
+        const data = await response.json();
+        if (data.text) {
+          localStorage.setItem('working_gemini_model', modelName);
+          return data.text;
+        }
+      } else {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Proxy Error [HTTP ${response.status}]`);
+        lastError = new Error(errorData.error || `Lỗi máy chủ HTTP ${response.status}`);
       }
-
-      const data = await response.json();
-      if (!data.text) {
-        throw new Error("Mô hình AI phản hồi rỗng.");
-      }
-
-      return data.text;
     } catch (err: any) {
-      console.warn(`Lỗi khi gọi model ${modelName} qua Proxy:`, err.message || err);
+      console.warn(`Lỗi khi gọi model ${modelName} qua máy chủ:`, err.message || err);
       lastError = err;
     }
   }
 
-  throw new Error(`Không thể kết nối với máy chủ AI hoặc API trực tiếp. Lỗi cuối cùng: ${lastError?.message || lastError}`);
+  // THÔNG BÁO LỖI RÕ RÀNG HỮU ÍCH CHO NGƯỜI DÙNG:
+  throw new Error(
+    lastError?.message ||
+    'Không thể kết nối với dịch vụ AI. Vui lòng kiểm tra kết nối mạng và đảm bảo bạn đã nhập Google Gemini API Key trong mục "Cấu hình" (góc trên bên phải).'
+  );
 }
 
 /**
@@ -151,25 +245,23 @@ Trả về dưới dạng cấu trúc mảng JSON thuần tuý, không bọc tro
   const result = await callGeminiAI(prompt);
   if (!result) return [];
 
-  // Robustly extract JSON block
   try {
     let cleanJson = result.trim();
-    if (cleanJson.startsWith("```")) {
-      cleanJson = cleanJson.replace(/^```json/i, "").replace(/```$/, "").trim();
+    if (cleanJson.startsWith('```')) {
+      cleanJson = cleanJson.replace(/^```json/i, '').replace(/```$/, '').trim();
     }
     return JSON.parse(cleanJson);
   } catch (err) {
-    console.error("Lỗi phân tích JSON câu hỏi từ Gemini:", err, result);
-    // Secondary regex attempt
+    console.error('Lỗi phân tích JSON câu hỏi từ Gemini:', err, result);
     try {
       const match = result.match(/\[\s*\{[\s\S]*\}\s*\]/);
       if (match) {
         return JSON.parse(match[0]);
       }
     } catch (nestedErr) {
-      console.error("Thử nghiệm regex JSON thất bại:", nestedErr);
+      console.error('Thử nghiệm regex JSON thất bại:', nestedErr);
     }
-    throw new Error("Dữ liệu trả về từ AI không đúng định dạng JSON. Vui lòng bấm thử lại.");
+    throw new Error('Dữ liệu trả về từ AI không đúng định dạng JSON. Vui lòng bấm thử lại.');
   }
 }
 

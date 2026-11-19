@@ -31,7 +31,7 @@ export default function SystemHubModal({ isOpen, onClose, onSelectTab, activeTab
     {
       id: 'prompt',
       title: 'Trợ Lý Viết Prompt AI',
-      sub: 'Tạo prompt ảnh khái niệm ẩn dụ & Prompt video NotebookLM kèm nút copy 1 chạm',
+      sub: 'Tạo prompt ảnh khái niệm, video NotebookLM, poster sự kiện & minh họa bài toán thực tế',
       icon: Sparkles,
       tabs: promptTabs,
       badgeColor: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800',

@@ -28,10 +28,41 @@ import {
   processExtractedImagesFromText,
   ExtractedPdfImage,
 } from '../utils/pdfImageExtractor';
+import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
 
 interface Props {
   apiKey: string;
   model: string;
+}
+
+function buildOcrPrompt(parsingMode: string, continueFromText?: string) {
+  let prompt = '';
+  if (parsingMode === 'normal') {
+    prompt = `Bạn là một chuyên gia OCR Toán học. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung văn bản và công thức từ hình ảnh/tài liệu được cung cấp.
+BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU KHÔNG SẼ BỊ LỖI):
+1. Về Công thức Toán học: Chuyển TẤT CẢ các biểu thức toán học sang mã LaTeX chuẩn. Công thức nội dòng bọc bằng $...$, công thức độc lập bọc bằng $$...$$. Tuyệt đối không dùng ký hiệu Unicode cho các công thức đặc biệt (ví dụ: dùng $\\sqrt{x}$ thay vì √x, $\\Delta$ thay vì Δ, v.v.).
+2. Về Cấu trúc Đề thi (Nếu tài liệu là đề thi trắc nghiệm):
+   - Mở đầu mỗi câu hỏi PHẢI là "Câu X:" (Ví dụ: Câu 1:, Câu 2:).
+   - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
+   - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
+3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
+4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+  } else if (parsingMode === 'tag_questions') {
+    prompt = `Bạn là một chuyên gia OCR và phân tích dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách nội dung văn bản và TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho các câu hỏi trắc nghiệm và câu đúng/sai từ hình ảnh/tài liệu được cung cấp.
+BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU:
+1. Chuyển TẤT CẢ biểu thức toán học sang LaTeX chuẩn ($...$ và $$...$$).
+2. Mở đầu câu trắc nghiệm PHẢI có thẻ: "Câu 1 [B]:", "Câu 2 [H]:", "Câu 3 [VD]:". Đối với Đúng/Sai: "a) [B]...", "b) [H]...".
+3. 4 đáp án A, B, C, D nằm trên các dòng riêng biệt.
+4. Output "Sạch": KHÔNG thêm lời giao tiếp nào.`;
+  } else {
+    prompt = `Bạn là chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung đề thi trắc nghiệm từ tài liệu được cung cấp sang mã LaTeX chuẩn.
+Mở đầu mỗi câu: "Câu X:". 4 đáp án A, B, C, D trên dòng riêng. Tuyệt đối không tự ý giải bài. Output sạch.`;
+  }
+
+  if (continueFromText) {
+    prompt += `\n[YÊU CẦU ĐẶC BIỆT]: Hãy viết tiếp ngay sau đoạn kết thúc trước đó:\n"""${continueFromText.slice(-1500)}"""\nChỉ viết tiếp phần còn thiếu, không lặp lại.`;
+  }
+  return prompt;
 }
 
 export default function PdfConverter({ apiKey, model }: Props) {
@@ -573,24 +604,42 @@ export default function PdfConverter({ apiKey, model }: Props) {
         setProgress(40);
         setStatus('Đang gửi dữ liệu đến AI để chuẩn hoá sang LaTeX...');
 
-        const res = await fetch('/api/convert-word', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            textContent: parsedText,
-            parsingMode: parsingMode,
-            model: model || 'gemini-2.5-flash',
-            apiKey: apiKey
-          })
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+        // 1. Thử gọi trực tiếp Google API trước nếu có API Key (Tốc độ 1-2s, chạy được trên Vercel)
+        if (apiKey && apiKey.trim()) {
+          try {
+            extractedText = await callGeminiAI(
+              buildOcrPrompt(parsingMode) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
+              model || 'gemini-2.0-flash'
+            );
+          } catch (directErr: any) {
+            console.warn('Gọi Google API trực tiếp cho file Word thất bại, thử qua proxy server:', directErr);
+          }
         }
 
-        const data = await res.json();
-        extractedText = data.text;
+        // 2. Nếu chưa có kết quả -> Thử gọi qua máy chủ
+        if (!extractedText) {
+          const res = await fetch('/api/convert-word', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              textContent: parsedText,
+              parsingMode: parsingMode,
+              model: model || 'gemini-2.0-flash',
+              apiKey: apiKey
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const fallbackMsg = !apiKey 
+              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.' 
+              : 'Máy chủ AI đang tạm thời quá tải hoặc kết nối bị gián đoạn. Vui lòng thử lại sau giây lát.';
+            throw new Error(errData.error || fallbackMsg);
+          }
+
+          const data = await res.json();
+          extractedText = data.text;
+        }
 
       } else {
         // PDF or Images (Multiple support)
@@ -621,26 +670,45 @@ export default function PdfConverter({ apiKey, model }: Props) {
         }
 
         setProgress(30);
-        setStatus('Đang gửi dữ liệu đến AI (có thể mất vài phút)...');
+        setStatus('Đang gửi dữ liệu đến AI siêu tốc...');
 
-        const res = await fetch('/api/convert-pdf', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            files: base64Files,
-            parsingMode: parsingMode,
-            model: model || 'gemini-1.5-pro',
-            apiKey: apiKey
-          })
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+        // 1. Thử gọi trực tiếp Google API trước nếu có API Key (Tốc độ 1-2s, chạy được trên Vercel)
+        if (apiKey && apiKey.trim()) {
+          try {
+            extractedText = await callGeminiWithFiles(
+              buildOcrPrompt(parsingMode),
+              base64Files,
+              { model: model || 'gemini-2.0-flash', apiKey }
+            );
+          } catch (directErr: any) {
+            console.warn('Gọi Google API trực tiếp cho file PDF/Ảnh thất bại, thử qua proxy server:', directErr);
+          }
         }
 
-        const data = await res.json();
-        extractedText = data.text;
+        // 2. Nếu chưa có kết quả -> Thử gọi qua máy chủ
+        if (!extractedText) {
+          const res = await fetch('/api/convert-pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              files: base64Files,
+              parsingMode: parsingMode,
+              model: model || 'gemini-2.0-flash',
+              apiKey: apiKey
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const fallbackMsg = !apiKey 
+              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.' 
+              : 'Máy chủ AI đang tạm thời quá tải hoặc kết nối bị gián đoạn. Vui lòng thử lại sau giây lát.';
+            throw new Error(errData.error || fallbackMsg);
+          }
+
+          const data = await res.json();
+          extractedText = data.text;
+        }
       }
 
       setProgress(80);
@@ -738,18 +806,32 @@ export default function PdfConverter({ apiKey, model }: Props) {
          };
          const parsedText = serializeNode(resultDoc.documentElement);
 
-         const res = await fetch('/api/convert-word', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ textContent: parsedText, parsingMode, model: model || 'gemini-2.5-flash', apiKey, continueFromText: resultText })
-         });
-         if (!res.ok) {
-           const errData = await res.json().catch(() => ({}));
-           throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+         let continuedRawText = '';
+         if (apiKey && apiKey.trim()) {
+           try {
+             continuedRawText = await callGeminiAI(
+               buildOcrPrompt(parsingMode, resultText) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
+               model || 'gemini-2.0-flash'
+             );
+           } catch (e) {
+             console.warn('Direct Word continue AI call failed, trying server:', e);
+           }
          }
-         const data = await res.json();
+         if (!continuedRawText) {
+           const res = await fetch('/api/convert-word', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({ textContent: parsedText, parsingMode, model: model || 'gemini-2.0-flash', apiKey, continueFromText: resultText })
+           });
+           if (!res.ok) {
+             const errData = await res.json().catch(() => ({}));
+             throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
+           }
+           const data = await res.json();
+           continuedRawText = data.text;
+         }
           const { processedText: continuedText, imageMap: continuedMap, extractedImages: continuedImages } =
-            processExtractedImagesFromText(data.text, pageCanvasesRef.current, extractedImagesRef.current);
+            processExtractedImagesFromText(continuedRawText, pageCanvasesRef.current, extractedImagesRef.current);
           const mergedContinuedMap = { ...imageMapRef.current, ...continuedMap };
           imageMapRef.current = mergedContinuedMap;
           extractedImagesRef.current = continuedImages;
@@ -757,18 +839,33 @@ export default function PdfConverter({ apiKey, model }: Props) {
           setImageMap(mergedContinuedMap);
           setExtractedImages(continuedImages);
       } else {
-         const res = await fetch('/api/convert-pdf', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ files: base64Files, parsingMode, model: model || 'gemini-2.5-flash', apiKey, continueFromText: resultText })
-         });
-         if (!res.ok) {
-           const errData = await res.json().catch(() => ({}));
-           throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+         let continuedRawText = '';
+         if (apiKey && apiKey.trim()) {
+           try {
+             continuedRawText = await callGeminiWithFiles(
+               buildOcrPrompt(parsingMode, resultText),
+               base64Files,
+               { model: model || 'gemini-2.0-flash', apiKey }
+             );
+           } catch (e) {
+             console.warn('Direct PDF continue AI call failed, trying server:', e);
+           }
          }
-         const data = await res.json();
+         if (!continuedRawText) {
+           const res = await fetch('/api/convert-pdf', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({ files: base64Files, parsingMode, model: model || 'gemini-2.0-flash', apiKey, continueFromText: resultText })
+           });
+           if (!res.ok) {
+             const errData = await res.json().catch(() => ({}));
+             throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
+           }
+           const data = await res.json();
+           continuedRawText = data.text;
+         }
           const { processedText: continuedText, imageMap: continuedMap, extractedImages: continuedImages } =
-            processExtractedImagesFromText(data.text, pageCanvasesRef.current, extractedImagesRef.current);
+            processExtractedImagesFromText(continuedRawText, pageCanvasesRef.current, extractedImagesRef.current);
           const mergedContinuedMap = { ...imageMapRef.current, ...continuedMap };
           imageMapRef.current = mergedContinuedMap;
           extractedImagesRef.current = continuedImages;
