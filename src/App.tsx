@@ -1,34 +1,25 @@
-/**
+﻿/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  * TRỢ LÝ VĂN BẢN & SỐ HÓA - AI
  * Hệ sinh thái Giáo dục Số LVP (LVP EduEcosystem)
+ * Đồng bộ giao diện Microsoft Word Ribbon UI 2 tầng chuẩn Office 365 như TRỢ LÍ ĐỒ HỌA
  * Tác giả: GV Lê Vĩnh Phúc (0944405124)
  */
 
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
-  GraduationCap,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelLeft,
+  FileText,
   Search,
   Layers,
   Settings,
   Moon,
   Sun,
-  Download,
-  Upload,
-  ChevronDown,
-  ChevronRight,
-  Menu,
-  X,
-  Sidebar as SidebarIcon,
-  LayoutTemplate,
   AlertCircle,
   Check,
   Sparkles,
-  ExternalLink,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 import { AppData } from './types';
@@ -37,7 +28,9 @@ import SettingsForm from './components/SettingsForm';
 import TabLoadingSkeleton from './components/TabLoadingSkeleton';
 import QuickSearchModal from './components/QuickSearchModal';
 import SystemHubModal from './components/SystemHubModal';
-import { TABS, CATEGORIES, TabId, CategoryId, TabConfig } from './navigationConfig';
+import RibbonTabStrip, { RibbonCategoryId } from './components/WordRibbon/RibbonTabStrip';
+import RibbonCommandPanel from './components/WordRibbon/RibbonCommandPanel';
+import { TABS, TabId } from './navigationConfig';
 
 // Code-splitting lazy modules for instant loading & optimal performance
 const PdfConverter = lazy(() => import('./components/PdfConverter'));
@@ -45,7 +38,31 @@ const PdfSplitter = lazy(() => import('./components/PdfSplitter'));
 const InfographicGenerator = lazy(() => import('./components/InfographicGenerator'));
 const MindmapGenerator = lazy(() => import('./components/MindmapGenerator'));
 const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'));
+const Geogebra3DTool = lazy(() => import('./components/Geogebra3DTool'));
+const SimulationGenerator = lazy(() => import('./components/SimulationGenerator'));
 const UserGuide = lazy(() => import('./components/UserGuide'));
+
+function getCategoryFromTab(tab: TabId): RibbonCategoryId {
+  switch (tab) {
+    case 'pdf':
+    case 'pdfsplit':
+      return 'docs';
+    case 'prompt_concept':
+    case 'prompt_notebook':
+    case 'prompt_poster':
+    case 'prompt_math':
+      return 'prompt';
+    case 'mindmap':
+    case 'infographic':
+      return 'visual';
+    case 'space_3d':
+    case 'simulation':
+      return 'space_3d';
+    case 'guide':
+    default:
+      return 'help';
+  }
+}
 
 export default function App() {
   const [appData, setAppData] = useState<AppData | null>(null);
@@ -53,30 +70,34 @@ export default function App() {
   // Active tab state
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const saved = localStorage.getItem('lvp_vanban_active_tab') as TabId;
-    return saved && TABS.some(t => t.id === saved) ? saved : 'pdf';
+    return saved && TABS.some((t) => t.id === saved) ? saved : 'pdf';
   });
 
-  // Layout mode: 'sidebar' (default, clean & spacious) | 'top' (single clean header)
-  const [navLayout, setNavLayout] = useState<'sidebar' | 'top'>(() => {
-    const saved = localStorage.getItem('lvp_vanban_nav_layout');
-    return saved === 'top' ? 'top' : 'sidebar';
+  const [activeCategory, setActiveCategory] = useState<RibbonCategoryId>(() =>
+    getCategoryFromTab(activeTab)
+  );
+
+  // Ribbon Collapsed state (Ctrl + F1 / Alt + B)
+  const [isRibbonCollapsed, setIsRibbonCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('lvp_vanban_ribbon_collapsed') === 'true';
   });
 
-  // Sidebar collapsed state (icon-only mode)
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem('lvp_vanban_sidebar_collapsed') === 'true';
-  });
+  // Fullscreen state
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Mobile sidebar drawer open/close
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+  // Synced states from tool views to RibbonCommandPanel
+  const [pdfParsingMode, setPdfParsingMode] = useState<string>('normal');
+  const [pdfHasResult, setPdfHasResult] = useState<boolean>(false);
+  const [pdfSplitMode, setPdfSplitMode] = useState<'range' | 'custom' | 'single'>('range');
+  const [mindmapViewMode, setMindmapViewMode] = useState<'preview' | 'code'>('preview');
+  const [infographicPalette, setInfographicPalette] = useState<'teal' | 'indigo' | 'amber' | 'purple'>('teal');
+  const [space3dSubTab, setSpace3dSubTab] = useState<'ai3d' | 'revolution'>('ai3d');
+  const [simulationViewMode, setSimulationViewMode] = useState<'preview' | 'code'>('preview');
 
-  // Top Nav active dropdown category (for top layout mode)
-  const [activeTopDropdown, setActiveTopDropdown] = useState<CategoryId | null>(null);
-  const topDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Modals state
+  // Modals & toast state
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [isHubOpen, setIsHubOpen] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Track visited tabs to preserve mounted component state when switching
   const [visitedTabs, setVisitedTabs] = useState<Set<TabId>>(() => new Set([activeTab]));
@@ -99,27 +120,59 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showKeyRequiredModal, setShowKeyRequiredModal] = useState<boolean>(false);
 
-  // Keyboard shortcut Ctrl + K for quick search
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  // Keyboard shortcuts: Ctrl + F1 / Alt + B (Ribbon collapse), Ctrl + K (Quick Search)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (((e.ctrlKey || e.metaKey) && e.key === 'F1') || (e.altKey && e.key.toLowerCase() === 'b')) {
         e.preventDefault();
-        setIsSearchOpen(prev => !prev);
+        setIsRibbonCollapsed((prev) => {
+          const next = !prev;
+          localStorage.setItem('lvp_vanban_ribbon_collapsed', String(next));
+          return next;
+        });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  // Click outside to close top nav dropdown
+  // Listen to state changes reported by child tool components
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (topDropdownRef.current && !topDropdownRef.current.contains(e.target as Node)) {
-        setActiveTopDropdown(null);
-      }
+    const handleToolState = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail) return;
+      if (detail.pdfParsingMode !== undefined) setPdfParsingMode(detail.pdfParsingMode);
+      if (detail.pdfHasResult !== undefined) setPdfHasResult(detail.pdfHasResult);
+      if (detail.pdfSplitMode !== undefined) setPdfSplitMode(detail.pdfSplitMode);
+      if (detail.mindmapViewMode !== undefined) setMindmapViewMode(detail.mindmapViewMode);
+      if (detail.infographicPalette !== undefined) setInfographicPalette(detail.infographicPalette);
+      if (detail.space3dSubTab !== undefined) setSpace3dSubTab(detail.space3dSubTab);
+      if (detail.simulationViewMode !== undefined) setSimulationViewMode(detail.simulationViewMode);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('lvp_vanban_state_change', handleToolState);
+    return () => window.removeEventListener('lvp_vanban_state_change', handleToolState);
   }, []);
 
   // Check key on load
@@ -142,28 +195,39 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    setActiveCategory(getCategoryFromTab(activeTab));
+  }, [activeTab]);
+
   const handleSelectTab = (tabId: TabId) => {
     setActiveTab(tabId);
-    setVisitedTabs(prev => new Set(prev).add(tabId));
+    setVisitedTabs((prev) => new Set(prev).add(tabId));
     localStorage.setItem('lvp_vanban_active_tab', tabId);
-    setMobileSidebarOpen(false);
-    setActiveTopDropdown(null);
   };
 
-  const toggleSidebar = () => {
-    setIsSidebarCollapsed(prev => {
-      const next = !prev;
-      localStorage.setItem('lvp_vanban_sidebar_collapsed', String(next));
-      return next;
-    });
+  const handleSelectCategory = (cat: RibbonCategoryId) => {
+    setActiveCategory(cat);
+    if (cat === 'docs' && activeTab !== 'pdf' && activeTab !== 'pdfsplit') {
+      handleSelectTab('pdf');
+    } else if (cat === 'prompt' && !['prompt_concept', 'prompt_notebook', 'prompt_poster', 'prompt_math'].includes(activeTab)) {
+      handleSelectTab('prompt_concept');
+    } else if (cat === 'visual' && activeTab !== 'mindmap' && activeTab !== 'infographic') {
+      handleSelectTab('mindmap');
+    } else if (cat === 'space_3d' && activeTab !== 'space_3d' && activeTab !== 'simulation') {
+      handleSelectTab('space_3d');
+    } else if (cat === 'help' && activeTab !== 'guide') {
+      handleSelectTab('guide');
+    }
   };
 
-  const toggleNavLayout = () => {
-    setNavLayout(prev => {
-      const next = prev === 'sidebar' ? 'top' : 'sidebar';
-      localStorage.setItem('lvp_vanban_nav_layout', next);
-      return next;
-    });
+  const handleRibbonAction = (action: { type: string; [key: string]: any }) => {
+    window.dispatchEvent(new CustomEvent('lvp_vanban_ribbon_action', { detail: action }));
+    if (action.type === 'pdf_set_mode') setPdfParsingMode(action.mode);
+    else if (action.type === 'pdfsplit_set_mode') setPdfSplitMode(action.mode);
+    else if (action.type === 'mindmap_view') setMindmapViewMode(action.mode);
+    else if (action.type === 'infographic_palette') setInfographicPalette(action.palette);
+    else if (action.type === 'space3d_mode') setSpace3dSubTab(action.mode);
+    else if (action.type === 'sim_view') setSimulationViewMode(action.mode);
   };
 
   const updateAppDataState = (updated: AppData) => {
@@ -205,6 +269,7 @@ export default function App() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    showToast('Đã xuất tệp sao lưu cấu hình (.json) thành công.');
   };
 
   // Imports Data backup file
@@ -214,13 +279,14 @@ export default function App() {
 
     const file = files[0];
     const reader = new FileReader();
-    reader.onload = evt => {
+    reader.onload = (evt) => {
       try {
         const content = evt.target?.result as string;
         const restored = importBackup(content);
         setAppData(restored);
         setImportSuccess(true);
         setImportError('');
+        showToast('Khôi phục dữ liệu hồ sơ thành công!');
         setTimeout(() => setImportSuccess(false), 2500);
       } catch (err: any) {
         setImportError(err.message);
@@ -237,395 +303,161 @@ export default function App() {
     setPreferredModel(model);
     setShowSettingsModal(false);
     setShowKeyRequiredModal(false);
+    showToast('Đã lưu cấu hình Gemini AI thành công!');
   };
 
   if (!appData) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-[#f8fafc] dark:bg-slate-900">
         <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">Đang khởi tạo Hệ thống Trợ lý Văn bản & Số hóa Tài liệu...</p>
+          <div className="w-10 h-10 border-4 border-[#0F6CBD] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">
+            Đang khởi tạo Hệ thống Trợ lý Văn bản &amp; Số hóa Tài liệu...
+          </p>
         </div>
       </div>
     );
   }
 
   const isDark = appData.settings.theme === 'dark';
-  const currentTabInfo = TABS.find(t => t.id === activeTab) || TABS[0];
-  const CurrentTabIcon = currentTabInfo.icon;
-  const currentCategoryInfo = CATEGORIES.find(c => c.id === currentTabInfo.category);
-
-  // Nhóm các tab theo category (chỉ lấy các nhóm chức năng, bỏ 'all')
-  const navCategories = CATEGORIES.filter(c => c.id !== 'all');
 
   return (
     <div
-      className={`min-h-screen flex transition-colors duration-200 ${
-        isDark ? 'dark bg-slate-950 text-slate-100' : 'bg-[#f8fafc] text-slate-800'
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 ${
+        isDark ? 'dark bg-slate-950 text-slate-100' : 'bg-[#E8E8E8] text-[#242424]'
       }`}
     >
       {/* =====================================================================
-          1. SLEEK COLLAPSIBLE SIDEBAR (When in Sidebar Mode)
+          1. THANH HEADER TRÊN CÙNG (38PX - THANH LỊCH & TINH GỌN CHUẨN FLUENT)
           ===================================================================== */}
-      {navLayout === 'sidebar' && (
-        <>
-          {/* Mobile Overlay Backdrop */}
-          {mobileSidebarOpen && (
-            <div
-              onClick={() => setMobileSidebarOpen(false)}
-              className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden animate-fade-in"
-            />
-          )}
+      <header className="h-[38px] min-h-[38px] px-3 sm:px-4 bg-[#F3F2F1] dark:bg-slate-900 border-b border-[#E1DFDD] dark:border-slate-800 flex items-center justify-between select-none z-30">
+        {/* Bên trái: Tên ứng dụng thanh lịch & Thông tin tác giả */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-5 h-5 rounded-[3px] bg-[#0F6CBD] text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+            <FileText size={13} />
+          </div>
+          <div className="flex flex-col min-w-0 justify-center">
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-xs sm:text-sm font-bold tracking-tight text-[#242424] dark:text-white uppercase truncate leading-none">
+                TRỢ LÝ VĂN BẢN &amp; SỐ HÓA
+              </h1>
+            </div>
+            <span className="text-[10px] text-[#605E5C] dark:text-slate-400 font-semibold uppercase truncate leading-tight mt-0.5">
+              GV: LÊ VĨNH PHÚC
+            </span>
+          </div>
+        </div>
 
-          <aside
-            className={`fixed inset-y-0 left-0 z-40 lg:static flex flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-300 ease-in-out shrink-0 select-none ${
-              mobileSidebarOpen
-                ? 'translate-x-0 w-64 shadow-2xl'
-                : '-translate-x-full lg:translate-x-0 ' + (isSidebarCollapsed ? 'w-[68px]' : 'w-64')
-            }`}
+        {/* Bên phải: Các nút dạng Pill bo tròn thanh lịch */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Tìm kiếm nhanh (Ctrl + K) */}
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen(true)}
+            className="h-[26px] px-2.5 rounded-full text-xs font-medium bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-[#E1DFDD] dark:border-slate-700 shadow-2xs flex items-center gap-1 cursor-pointer"
+            title="Tìm kiếm công cụ (Ctrl + K)"
           >
-            {/* Sidebar Top: Brand & Collapse Toggle */}
-            <div className="h-14 flex items-center justify-between px-3.5 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                  <GraduationCap size={18} />
-                </div>
-                {!isSidebarCollapsed && (
-                  <div className="leading-tight overflow-hidden">
-                    <h2 className="text-xs font-black tracking-tight text-slate-900 dark:text-white truncate" title="TRỢ LÝ VĂN BẢN & SỐ HÓA TÀI LIỆU">
-                      TRỢ LÝ VĂN BẢN & SỐ HÓA TÀI LIỆU
-                    </h2>
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold uppercase tracking-wider block">
-                      LVP Edu AI
-                    </span>
-                  </div>
-                )}
-              </div>
+            <Search size={13} className="text-[#0F6CBD]" />
+            <span className="hidden md:inline">Tìm kiếm</span>
+          </button>
 
-              {/* Desktop Collapse Button */}
-              <button
-                onClick={toggleSidebar}
-                className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                title={isSidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
-              >
-                {isSidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-              </button>
+          {/* Tổng quan công cụ */}
+          <button
+            type="button"
+            onClick={() => setIsHubOpen(true)}
+            className="hidden sm:flex h-[26px] px-2.5 rounded-full text-xs font-medium bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-[#E1DFDD] dark:border-slate-700 shadow-2xs items-center gap-1 cursor-pointer"
+            title="Ma trận tổng quan công cụ"
+          >
+            <Layers size={13} className="text-[#0F6CBD]" />
+            <span className="hidden md:inline">Tổng quan</span>
+          </button>
 
-              {/* Mobile Close Button */}
-              <button
-                onClick={() => setMobileSidebarOpen(false)}
-                className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <X size={18} />
-              </button>
-            </div>
+          {/* Cài đặt AI */}
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className={`h-[26px] px-2.5 rounded-full text-xs font-medium border shadow-2xs flex items-center gap-1 cursor-pointer transition ${
+              !apiKey.trim()
+                ? 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 animate-pulse'
+                : 'bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-[#E1DFDD] dark:border-slate-700'
+            }`}
+            title="Cấu hình Gemini AI API Key & Model"
+          >
+            <Settings size={13} className={!apiKey.trim() ? 'text-rose-600' : 'text-[#0F6CBD]'} />
+            <span className="hidden md:inline">
+              Cài đặt AI ({preferredModel.replace('gemini-', '').replace('-preview', '')})
+            </span>
+          </button>
 
-            {/* Quick Search Button in Sidebar */}
-            <div className="p-2.5 border-b border-slate-100 dark:border-slate-800/60">
-              <button
-                onClick={() => setIsSearchOpen(true)}
-                className={`w-full flex items-center rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:border-teal-300 dark:hover:border-teal-700 transition cursor-pointer ${
-                  isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-3 py-1.5 text-xs'
-                }`}
-                title="Tìm kiếm nhanh công cụ (Ctrl + K)"
-              >
-                <div className="flex items-center gap-2">
-                  <Search size={14} className="text-teal-600 dark:text-teal-400 shrink-0" />
-                  {!isSidebarCollapsed && <span className="font-medium text-slate-500 dark:text-slate-400">Tìm công cụ...</span>}
-                </div>
-                {!isSidebarCollapsed && (
-                  <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[9px] text-slate-400">
-                    ⌘K
-                  </kbd>
-                )}
-              </button>
-            </div>
+          {/* Toàn màn hình */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="h-[26px] w-[26px] rounded-full border border-[#E1DFDD] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#EDEBE9] dark:hover:bg-slate-700 text-[#605E5C] dark:text-slate-300 flex items-center justify-center transition cursor-pointer"
+            title={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          </button>
 
-            {/* Sidebar Navigation Items Grouped by Pillars */}
-            <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 scrollbar-thin">
-              {navCategories.map(cat => {
-                const tabsInCat = TABS.filter(t => t.category === cat.id);
-
-                return (
-                  <div key={cat.id} className="space-y-1">
-                    {/* Category Header Label */}
-                    {!isSidebarCollapsed ? (
-                      <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
-                        <span>{cat.label}</span>
-                        <span className="text-[9px] px-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400">
-                          {tabsInCat.length}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="w-full h-px bg-slate-200 dark:bg-slate-800 my-2" />
-                    )}
-
-                    {/* Tool Items */}
-                    <div className="space-y-0.5">
-                      {tabsInCat.map(tab => {
-                        const Icon = tab.icon;
-                        const isActive = activeTab === tab.id;
-
-                        return (
-                          <button
-                            key={tab.id}
-                            onClick={() => handleSelectTab(tab.id)}
-                            className={`w-full group flex items-center rounded-xl font-medium transition-all cursor-pointer ${
-                              isSidebarCollapsed
-                                ? 'justify-center p-2'
-                                : 'justify-between px-2.5 py-2 text-xs'
-                            } ${
-                              isActive
-                                ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold border border-teal-200/90 dark:border-teal-800/80 shadow-2xs'
-                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 border border-transparent'
-                            }`}
-                            title={isSidebarCollapsed ? `${tab.label} (${tab.badge})` : tab.sub}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                                  isActive
-                                    ? 'bg-teal-600 text-white shadow-xs'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 group-hover:text-teal-600 group-hover:bg-teal-50 dark:group-hover:bg-slate-700'
-                                }`}
-                              >
-                                <Icon size={14} />
-                              </span>
-
-                              {!isSidebarCollapsed && (
-                                <span className="truncate text-left font-semibold">
-                                  {tab.shortLabel}
-                                </span>
-                              )}
-                            </div>
-
-                            {!isSidebarCollapsed && (
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded shrink-0 ${
-                                  isActive
-                                    ? 'bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                                }`}
-                              >
-                                {tab.badge}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Sidebar Footer: System info & shortcuts */}
-            <div className="p-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1 shrink-0">
-              {/* Hub Modal Trigger */}
-              <button
-                onClick={() => setIsHubOpen(true)}
-                className={`w-full flex items-center rounded-xl p-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer ${
-                  isSidebarCollapsed ? 'justify-center' : 'gap-2 px-2.5'
-                }`}
-                title="Xem ma trận tổng quan 9 công cụ"
-              >
-                <Layers size={15} className="text-teal-600 dark:text-teal-400 shrink-0" />
-                {!isSidebarCollapsed && <span>Ma trận tổng quan</span>}
-              </button>
-
-              {/* Author short signature */}
-              {!isSidebarCollapsed && (
-                <div className="px-2.5 pt-1 text-[10px] text-slate-400 dark:text-slate-500 truncate">
-                  GV Lê Vĩnh Phúc • 0944405124
-                </div>
-              )}
-            </div>
-          </aside>
-        </>
-      )}
+          {/* Sáng / Tối */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            className="h-[26px] w-[26px] rounded-full border border-[#E1DFDD] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#EDEBE9] dark:hover:bg-slate-700 text-[#605E5C] dark:text-slate-300 flex items-center justify-center transition cursor-pointer"
+            title="Chuyển chế độ Sáng / Tối"
+          >
+            {isDark ? <Sun size={13} className="text-amber-400" /> : <Moon size={13} />}
+          </button>
+        </div>
+      </header>
 
       {/* =====================================================================
-          2. MAIN CONTENT AREA (Clean, Spacious & Clutter-Free)
+          2. THANH RIBBON 2 TẦNG CỐ ĐỊNH Ở TRÊN CÙNG (TOP 2-TIER RIBBON)
           ===================================================================== */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-        {/* =====================================================================
-            TOP BAR: Single, Clean, Elegant Line (Height: 52px)
-            ===================================================================== */}
-        <header className="h-13 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-3 sm:px-5 shrink-0 z-20 shadow-2xs">
-          {/* Left section: Drawer toggle + Active tool name */}
-          <div className="flex items-center gap-2.5">
-            {navLayout === 'sidebar' ? (
-              <button
-                onClick={() => setMobileSidebarOpen(true)}
-                className="lg:hidden p-1.5 rounded-lg text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                title="Mở menu công cụ"
-              >
-                <Menu size={18} />
-              </button>
-            ) : (
-              /* Logo for Top Nav Mode */
-              <div className="flex items-center gap-2 mr-2">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                  <GraduationCap size={18} />
-                </div>
-                <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-white hidden sm:inline">
-                  TRỢ LÝ VĂN BẢN & SỐ HÓA TÀI LIỆU
-                </span>
-              </div>
-            )}
+      <div className="sticky top-0 z-20 shadow-xs">
+        {/* TẦNG 1: RIBBON TAB BAR (36PX, NỀN #F3F2F1, GẠCH CHÂN XANH #0F6CBD DÀY 3PX) */}
+        <RibbonTabStrip
+          activeCategory={activeCategory}
+          onSelectCategory={handleSelectCategory}
+          isRibbonCollapsed={isRibbonCollapsed}
+          onToggleRibbonCollapse={() =>
+            setIsRibbonCollapsed((prev) => {
+              const next = !prev;
+              localStorage.setItem('lvp_vanban_ribbon_collapsed', String(next));
+              return next;
+            })
+          }
+        />
 
-            {/* Active Tab Badge Indicator */}
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                <CurrentTabIcon size={14} />
-              </span>
-              <h1 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
-                {currentTabInfo.label}
-              </h1>
-              <span className="hidden sm:inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded-md bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                {currentTabInfo.badge}
-              </span>
-            </div>
-          </div>
+        {/* TẦNG 2: RIBBON COMMAND PANEL (96PX, NỀN TRẮNG #FFFFFF, VIỀN #E1DFDD) */}
+        {!isRibbonCollapsed && (
+          <RibbonCommandPanel
+            activeCategory={activeCategory}
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            onOpenSearch={() => setIsSearchOpen(true)}
+            onOpenHub={() => setIsHubOpen(true)}
+            onExportBackup={triggerExportBackup}
+            onImportBackup={handleImportBackupFile}
+            pdfParsingMode={pdfParsingMode}
+            pdfHasResult={pdfHasResult}
+            pdfSplitMode={pdfSplitMode}
+            mindmapViewMode={mindmapViewMode}
+            infographicPalette={infographicPalette}
+            space3dSubTab={space3dSubTab}
+            simulationViewMode={simulationViewMode}
+            onRibbonAction={handleRibbonAction}
+          />
+        )}
+      </div>
 
-          {/* Center Section: ONLY for Top Nav Mode (Single clean dropdown row) */}
-          {navLayout === 'top' && (
-            <div ref={topDropdownRef} className="hidden md:flex items-center gap-1 relative">
-              {navCategories.map(cat => {
-                const tabsInCat = TABS.filter(t => t.category === cat.id);
-                const isCatActive = cat.id === currentTabInfo.category;
-                const isDropdownOpen = activeTopDropdown === cat.id;
-
-                return (
-                  <div key={cat.id} className="relative">
-                    <button
-                      onClick={() => setActiveTopDropdown(prev => (prev === cat.id ? null : cat.id))}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        isCatActive
-                          ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-bold border border-teal-200 dark:border-teal-800'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{cat.shortLabel}</span>
-                      <ChevronDown size={12} className={`transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
-                    </button>
-
-                    {/* Popover Dropdown */}
-                    {isDropdownOpen && (
-                      <div className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-1.5 z-50 animate-fade-in space-y-0.5">
-                        <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                          {cat.label}
-                        </div>
-                        {tabsInCat.map(t => {
-                          const SubIcon = t.icon;
-                          const isSubActive = activeTab === t.id;
-
-                          return (
-                            <button
-                              key={t.id}
-                              onClick={() => handleSelectTab(t.id)}
-                              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                                isSubActive
-                                  ? 'bg-teal-600 text-white font-bold'
-                                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2">
-                                <SubIcon size={14} />
-                                <span>{t.label}</span>
-                              </div>
-                              <span className={`text-[9px] font-bold px-1 rounded ${isSubActive ? 'bg-white/20 text-white' : 'text-slate-400'}`}>
-                                {t.badge}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Right Action Tools: Minimalist & Clean */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Quick Search Button */}
-            <button
-              onClick={() => setIsSearchOpen(true)}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs flex items-center gap-1.5"
-              title="Tìm kiếm công cụ (Ctrl + K)"
-            >
-              <Search size={15} className="text-teal-600 dark:text-teal-400" />
-              <span className="hidden xl:inline text-xs font-medium">Tìm kiếm</span>
-            </button>
-
-            {/* AI Model Indicator Pill */}
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                apiKey.trim()
-                  ? 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                  : 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800 animate-pulse'
-              }`}
-              title="Cấu hình Gemini API"
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${apiKey.trim() ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-              <span className="font-mono">{preferredModel.replace('gemini-', '').replace('-preview', '')}</span>
-            </button>
-
-            {/* Backup / Export */}
-            <div className="hidden sm:flex items-center gap-0.5 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-              <button
-                onClick={triggerExportBackup}
-                className="p-1 rounded-lg text-slate-600 hover:text-teal-600 dark:text-slate-300 dark:hover:text-teal-400 hover:bg-white dark:hover:bg-slate-700 transition"
-                title="Sao lưu dữ liệu cấu hình"
-              >
-                <Download size={13} />
-              </button>
-              <label
-                className="p-1 rounded-lg text-slate-600 hover:text-teal-600 dark:text-slate-300 dark:hover:text-teal-400 hover:bg-white dark:hover:bg-slate-700 transition cursor-pointer"
-                title="Phục hồi dữ liệu"
-              >
-                <Upload size={13} />
-                <input type="file" accept=".json" onChange={handleImportBackupFile} className="hidden" />
-              </label>
-            </div>
-
-            {/* Layout Switcher (Sidebar ⇄ Top Nav) */}
-            <button
-              onClick={toggleNavLayout}
-              className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer hidden md:flex"
-              title={navLayout === 'sidebar' ? 'Chuyển sang thanh điều hướng phía trên' : 'Chuyển sang thanh điều hướng bên trái'}
-            >
-              {navLayout === 'sidebar' ? <LayoutTemplate size={16} /> : <SidebarIcon size={16} />}
-            </button>
-
-            {/* Settings Modal Button */}
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-              title="Cài đặt hệ thống"
-            >
-              <Settings size={16} />
-            </button>
-
-            {/* Dark/Light Scheme Toggler */}
-            <button
-              onClick={handleToggleTheme}
-              className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-              title="Chuyển chế độ sáng/tối"
-            >
-              {isDark ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} />}
-            </button>
-          </div>
-        </header>
-
-        {/* =====================================================================
-            3. MAIN WORKSPACE: 100% UNCLUTTERED, MAXIMUM VIEWPORT SPACE
-            ===================================================================== */}
-        <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4">
-          <div className="w-full max-w-[1700px] mx-auto">
+      {/* =====================================================================
+          3. VÙNG LÀM VIỆC CHÍNH (DOCUMENT WORKSPACE)
+          Nền xám nhạt #E8E8E8, khung trang giấy trắng A4 ở chính giữa đổ bóng nhẹ
+          ===================================================================== */}
+      <div className="flex-1 flex overflow-hidden w-full bg-[#E8E8E8] dark:bg-slate-950">
+        <main className="flex-1 w-full overflow-y-auto p-3 sm:p-5 custom-scrollbar">
+          <div className="max-w-[1550px] mx-auto bg-white dark:bg-slate-900 border border-[#E1DFDD] dark:border-slate-800 rounded-[4px] shadow-[0_4px_24px_rgba(0,0,0,0.10),0_1px_3px_rgba(0,0,0,0.06)] p-3 sm:p-5 min-h-[calc(100vh-175px)]">
             {importError && (
               <div className="flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-2xl mb-4">
                 <AlertCircle size={15} />
@@ -696,7 +528,21 @@ export default function App() {
                 </div>
               )}
 
-              {/* 6. HƯỚNG DẪN SỬ DỤNG */}
+              {/* 8. KHÔNG GIAN 3D & OXYZ (GEOGEBRA 3D AI) */}
+              {visitedTabs.has('space_3d') && (
+                <div className={activeTab === 'space_3d' ? 'block animate-fade-in' : 'hidden'}>
+                  <Geogebra3DTool apiKey={apiKey} model={preferredModel} />
+                </div>
+              )}
+
+              {/* 9. MÔ PHỎNG ĐỘNG TƯƠNG TÁC AI (HTML5 / P5.JS) */}
+              {visitedTabs.has('simulation') && (
+                <div className={activeTab === 'simulation' ? 'block animate-fade-in' : 'hidden'}>
+                  <SimulationGenerator apiKey={apiKey} model={preferredModel} />
+                </div>
+              )}
+
+              {/* 10. HƯỚNG DẪN SỬ DỤNG */}
               {visitedTabs.has('guide') && (
                 <div className={activeTab === 'guide' ? 'block animate-fade-in h-full' : 'hidden'}>
                   <UserGuide />
@@ -717,7 +563,7 @@ export default function App() {
         onSelectTab={handleSelectTab}
       />
 
-      {/* System Hub Overview Modal (Ma trận 9 công cụ) */}
+      {/* System Hub Overview Modal */}
       <SystemHubModal
         isOpen={isHubOpen}
         onClose={() => setIsHubOpen(false)}
@@ -731,7 +577,7 @@ export default function App() {
           <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-700 max-w-md w-full p-6 space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                <Settings size={18} className="text-teal-600 dark:text-teal-400" />
+                <Settings size={18} className="text-[#0F6CBD] dark:text-sky-400" />
                 Cấu hình API Key &amp; Model AI
               </h3>
               <button
@@ -758,14 +604,14 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
           <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-700 max-w-md w-full p-6 space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 rounded-2xl flex items-center justify-center mx-auto shadow-inner border border-teal-100 dark:border-teal-900">
+              <div className="w-16 h-16 bg-sky-50 dark:bg-sky-950/50 text-[#0F6CBD] dark:text-sky-400 rounded-2xl flex items-center justify-center mx-auto shadow-inner border border-sky-100 dark:border-sky-900">
                 <Sparkles size={32} className="animate-pulse" />
               </div>
               <h3 className="text-lg font-extrabold text-slate-800 dark:text-slate-100">
-                Chào mừng bạn đến với Trợ Lý Văn Bản & Số Hóa Tài Liệu!
+                Chào mừng đến với Trợ Lý Văn Bản &amp; Số Hóa Tài Liệu!
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
-                Để sử dụng tính năng bóc tách OCR Word/PDF sang LaTeX, viết Prompt AI (Ảnh khái niệm & Video NotebookLM) và tạo Infographic, vui lòng cấu hình khóa API Gemini của bạn.
+                Để sử dụng tính năng bóc tách OCR Word/PDF sang LaTeX, viết Prompt AI và tạo Infographic, vui lòng cấu hình khóa API Gemini của bạn.
               </p>
             </div>
 
@@ -777,6 +623,18 @@ export default function App() {
               allowClose={false}
             />
           </div>
+        </div>
+      )}
+
+      {/* Toast thông báo chuẩn Fluent */}
+      {toastMessage && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="fixed bottom-8 right-6 z-50 bg-[#0F6CBD] text-white px-4 py-2.5 rounded-[6px] shadow-2xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-150 border border-blue-400"
+        >
+          <Check size={16} className="text-white shrink-0" />
+          <span>{toastMessage}</span>
         </div>
       )}
     </div>

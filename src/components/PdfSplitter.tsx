@@ -321,21 +321,48 @@ export default function PdfSplitter() {
     });
   };
 
-  return (
-    <div className="w-full max-w-[1600px] mx-auto space-y-6 pb-12 animate-fade-in">
+  // Đồng bộ hai chiều với thanh Ribbon Word
+  React.useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('lvp_vanban_state_change', {
+        detail: { pdfSplitMode: splitMode },
+      })
+    );
+  }, [splitMode]);
 
-      {/* HEADER BANNER */}
-      <div className="text-center space-y-2">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 font-bold text-sm shadow-sm">
-          <span>✂️</span>
-          <span>Công Cụ Tách & Cắt Trang File PDF</span>
+  React.useEffect(() => {
+    const onRibbonAction = (e: Event) => {
+      const action = (e as CustomEvent).detail;
+      if (!action) return;
+      if (action.type === 'pdfsplit_set_mode' && action.mode) {
+        setSplitMode(action.mode);
+      } else if (action.type === 'pdfsplit_toggle_preview') {
+        setShowSourceViewer((prev) => !prev);
+      } else if (action.type === 'pdfsplit_reset') {
+        handleReset();
+      }
+    };
+    window.addEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+    return () => window.removeEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+  });
+
+  return (
+    <div className="flex flex-col w-full space-y-5 animate-fade-in">
+
+      {/* HEADER GỌN GÀNG CHUẨN OFFICE WORKSPACE */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Scissors size={19} className="text-[#0F6CBD] dark:text-sky-400" />
+            <span>Tách Trang &amp; Trích Xuất File PDF Nhỏ</span>
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Cắt, tách trang PDF tức thì ngay trên trình duyệt — bảo toàn 100% chất lượng gốc, hoàn toàn Offline
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100">
-          Tách Trang & Trích Xuất File PDF Nhỏ
-        </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto">
-          Tải file PDF nguồn lên để tạo file PDF mới từ trang bất kỳ (chẳng hạn <strong>từ trang 3 đến trang 5</strong>). Xử lý tức thì, bảo toàn 100% chất lượng gốc và hoàn toàn bảo mật.
-        </p>
+        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 self-start sm:self-auto">
+          Offline 100% • Bảo mật tuyệt đối
+        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

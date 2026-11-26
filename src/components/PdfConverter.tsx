@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
   FileText,
@@ -889,18 +889,62 @@ export default function PdfConverter({ apiKey, model }: Props) {
     generateDocx(resultText, filename);
   };
 
+  // Đồng bộ hai chiều với thanh Ribbon Word
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('lvp_vanban_state_change', {
+        detail: {
+          pdfParsingMode: parsingMode,
+          pdfHasResult: Boolean(resultText),
+        },
+      })
+    );
+  }, [parsingMode, resultText]);
+
+  useEffect(() => {
+    const onRibbonAction = (e: Event) => {
+      const action = (e as CustomEvent).detail;
+      if (!action) return;
+      if (action.type === 'pdf_set_mode' && action.mode) {
+        setParsingMode(action.mode);
+      } else if (action.type === 'pdf_open_crop') {
+        handleOpenCrop();
+      } else if (action.type === 'pdf_open_word_settings') {
+        setShowWordSettings(true);
+      } else if (action.type === 'pdf_reset') {
+        handleReset();
+      } else if (action.type === 'pdf_download_word') {
+        handleDownloadWord();
+      }
+    };
+    window.addEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+    return () => window.removeEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+  });
+
   return (
-    <div className="w-full max-w-[1600px] mx-auto p-6 bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700">
-      <div className="mb-8 text-center">
-        <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-100 dark:bg-teal-900/50 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <FileText size={20} />
-          </div>
-          Chuyển đổi nâng cao (PDF/Word/Ảnh) sang LaTeX
-        </h2>
+    <div className="flex flex-col w-full space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <FileText size={19} className="text-[#0F6CBD] dark:text-sky-400" />
+            <span>Chuyển đổi nâng cao (PDF / Word / Ảnh) sang LaTeX</span>
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Bóc tách văn bản, công thức MathType/OMML sang LaTeX chuẩn và tự động nhúng hình ảnh vào Word (.docx)
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-[#0F6CBD] dark:text-sky-300 font-semibold">
+            {parsingMode === 'normal'
+              ? 'Chế độ: Chuẩn LaTeX'
+              : parsingMode === 'tag_questions'
+              ? 'Chế độ: Gắn thẻ [B][H][VD]'
+              : 'Chế độ: Chỉ đề thi'}
+          </span>
+        </div>
       </div>
 
-      <div className="max-w-4xl mx-auto mb-8 space-y-5">
+      <div className="max-w-4xl mx-auto w-full mb-4 space-y-5">
         <div
           className={`border-2 border-dashed rounded-3xl p-8 text-center transition-all flex flex-col justify-center items-center min-h-[220px] ${
             files.length > 0 ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/20' : 'border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/50'

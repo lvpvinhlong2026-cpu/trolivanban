@@ -488,8 +488,33 @@ ${markmapCode}
 </html>`;
   };
 
+  // Đồng bộ hai chiều với thanh Ribbon Word
+  React.useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('lvp_vanban_state_change', {
+        detail: { mindmapViewMode: viewMode },
+      })
+    );
+  }, [viewMode]);
+
+  React.useEffect(() => {
+    const onRibbonAction = (e: Event) => {
+      const action = (e as CustomEvent).detail;
+      if (!action) return;
+      if (action.type === 'mindmap_view' && action.mode) {
+        setViewMode(action.mode);
+      } else if (action.type === 'mindmap_copy') {
+        handleCopyCode();
+      } else if (action.type === 'mindmap_download') {
+        downloadHtml();
+      }
+    };
+    window.addEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+    return () => window.removeEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+  });
+
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-12 animate-fade-in">
+    <div className="flex flex-col w-full space-y-5 animate-fade-in">
       
       {/* HEADER GỌN GÀNG, TỐI GIẢN */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">

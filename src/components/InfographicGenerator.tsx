@@ -855,21 +855,45 @@ Trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo lời chà
     );
   };
 
-  return (
-    <div className="w-full max-w-[1600px] mx-auto space-y-6 pb-12 animate-fade-in">
+  // Đồng bộ hai chiều với thanh Ribbon Word
+  React.useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('lvp_vanban_state_change', {
+        detail: { infographicPalette: palette },
+      })
+    );
+  }, [palette]);
 
-      {/* HEADER BANNER */}
-      <div className="text-center space-y-2">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 font-bold text-sm shadow-sm">
-          <span>📊</span>
-          <span>Thiết Kế Infographic Bài Học Bằng AI</span>
+  React.useEffect(() => {
+    const onRibbonAction = (e: Event) => {
+      const action = (e as CustomEvent).detail;
+      if (!action) return;
+      if (action.type === 'infographic_palette' && action.palette) {
+        setPalette(action.palette);
+      } else if (action.type === 'infographic_copy_image') {
+        handleCopyImageToClipboard(infographicRef);
+      } else if (action.type === 'infographic_download_html') {
+        handleDownloadHtml();
+      }
+    };
+    window.addEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+    return () => window.removeEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+  });
+
+  return (
+    <div className="flex flex-col w-full space-y-5 animate-fade-in">
+
+      {/* HEADER GỌN GÀNG CHUẨN OFFICE WORKSPACE */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Palette size={19} className="text-[#0F6CBD] dark:text-sky-400" />
+            <span>Tạo Infographic Trực Quan Từ Bài Học</span>
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Trích xuất định nghĩa, công thức, quy trình giải và sai lầm thường gặp thành bản Infographic HD sẵn sàng in ấn
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100">
-          Tạo Infographic Trực Quan Từ File PDF Bài Học
-        </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">
-          Tải file PDF bài học (hoặc tài liệu ôn tập) lên để AI tự động trích xuất định nghĩa, công thức then chốt, quy trình các bước giải và sai lầm thường gặp thành bản <strong>Infographic học tập đẹp mắt</strong>, sẵn sàng xuất ảnh HD và in ấn.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

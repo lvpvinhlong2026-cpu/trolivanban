@@ -447,62 +447,26 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in text-slate-800 dark:text-slate-100">
+    <div className="flex flex-col w-full space-y-5 animate-fade-in text-slate-800 dark:text-slate-100">
       
-      {/* 1. HEADER & MODE SWITCHER TABS */}
-      <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* HEADER GỌN GÀNG */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/40 px-2.5 py-1 rounded-full border border-teal-200 dark:border-teal-800 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Trợ Lý Viết Prompt AI Sư Phạm
+          <h2 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Sparkles size={19} className="text-[#0F6CBD] dark:text-sky-400" />
+            <span>
+              {activeMode === 'concept'
+                ? 'Biên Soạn Prompt Ảnh Khái Niệm Sư Phạm'
+                : activeMode === 'notebook'
+                ? 'Biên Soạn Prompt Video Tổng Quan (NotebookLM)'
+                : activeMode === 'poster'
+                ? 'Biên Soạn Prompt Poster Thông Báo & Sự Kiện'
+                : 'Biên Soạn Prompt Ảnh Minh Họa Toán Thực Tế'}
             </span>
-          </div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white mt-1.5 flex items-center gap-2">
-            Biên Soạn Câu Lệnh AI Chuẩn Mực
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tự động sinh Prompt chất lượng cao kèm nút sao chép 1-Click để dán vào Gemini, ChatGPT, Canva và Google NotebookLM.
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Tự động sinh câu lệnh AI chuẩn mực kèm nút sao chép 1 chạm để dán vào Gemini, ChatGPT, Canva và Google NotebookLM
           </p>
-        </div>
-
-        {/* 3 NÚT CHUYỂN CHẾ ĐỘ CHÍNH */}
-        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 shrink-0">
-          <button
-            onClick={() => setActiveMode('concept')}
-            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer ${
-              activeMode === 'concept'
-                ? 'bg-teal-600 text-white shadow-sm ring-1 ring-teal-400/50'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60'
-            }`}
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>Ảnh Khái Niệm</span>
-          </button>
-
-          <button
-            onClick={() => setActiveMode('notebook')}
-            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer ${
-              activeMode === 'notebook'
-                ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400/50'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60'
-            }`}
-          >
-            <Video className="w-4 h-4" />
-            <span>Video NotebookLM</span>
-          </button>
-
-          <button
-            onClick={() => setActiveMode('poster')}
-            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer ${
-              activeMode === 'poster'
-                ? 'bg-amber-600 text-white shadow-sm ring-1 ring-amber-400/50'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60'
-            }`}
-          >
-            <Megaphone className="w-4 h-4" />
-            <span>Poster Thông Báo</span>
-          </button>
         </div>
       </div>
 

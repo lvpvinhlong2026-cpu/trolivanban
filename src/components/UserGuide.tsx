@@ -333,9 +333,20 @@ export default function UserGuide() {
 
   const currentSection = guides.find(g => g.id === activeGuide) || guides[0];
 
+  React.useEffect(() => {
+    const onRibbonAction = (e: Event) => {
+      const action = (e as CustomEvent).detail;
+      if (action?.type === 'guide_section' && action.section) {
+        setActiveGuide(action.section);
+      }
+    };
+    window.addEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+    return () => window.removeEventListener('lvp_vanban_ribbon_action', onRibbonAction);
+  });
+
   return (
-    <div className="max-w-6xl mx-auto py-6 px-4">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col md:flex-row min-h-[680px]">
+    <div className="w-full">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col md:flex-row min-h-[680px]">
         {/* Sidebar Danh mục hướng dẫn */}
         <div className="w-full md:w-64 bg-slate-50/70 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800 p-4 shrink-0">
           <div className="flex items-center gap-2 mb-4 px-2">
