@@ -6,13 +6,26 @@ interface Props {
   setText: React.Dispatch<React.SetStateAction<string>>;
   onContinue: () => void;
   isProcessing: boolean;
+  hasPendingImage?: boolean;
+  onPastePendingImage?: () => void;
 }
 
-export default function EditorToolbar({ text, setText, onContinue, isProcessing }: Props) {
+export default function EditorToolbar({
+  text,
+  setText,
+  onContinue,
+  isProcessing,
+  hasPendingImage,
+  onPastePendingImage,
+}: Props) {
   const handlePaste = async () => {
+    if (hasPendingImage && onPastePendingImage) {
+      onPastePendingImage();
+      return;
+    }
     try {
       const clipboardText = await navigator.clipboard.readText();
-      setText(prev => prev + (prev.length > 0 && !prev.endsWith('<br>') ? '<br>' : '') + clipboardText.replace(/\n/g, '<br>'));
+      setText(prev => prev + (prev.length > 0 && !prev.endsWith('\n') ? '\n' : '') + clipboardText);
     } catch (err) {
       alert('Không thể lấy dữ liệu từ Clipboard. Vui lòng ấn Ctrl+V.');
     }

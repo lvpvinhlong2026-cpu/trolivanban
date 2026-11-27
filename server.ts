@@ -221,7 +221,7 @@ async function startServer() {
       const imageExtractionGuide = `VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
 - Nếu trong tài liệu PDF/ảnh có hình ảnh minh họa, hình vẽ hình học, đồ thị hàm số, biểu đồ hoặc bảng biến thiên/bảng xét dấu: BẮT BUỘC phải trích xuất bằng cách chèn thẻ tọa độ ngay bên dưới câu hỏi hoặc đoạn văn tương ứng theo đúng cú pháp:
   ![Hình X](crop:page,ymin,xmin,ymax,xmax)
-  Trong đó: X là số thứ tự tăng dần (1, 2, 3...), page là số thứ tự trang/ảnh (bắt đầu từ 1), ymin/xmin/ymax/xmax là tọa độ chuẩn hóa [0, 1000] bao trọn toàn bộ hình vẽ/đồ thị/bảng biến thiên.`;
+  Trong đó: X là số thứ tự tăng dần (1, 2, 3...), page là số thứ tự trang/ảnh (bắt đầu từ 1), ymin/xmin/ymax/xmax là tọa độ chuẩn hóa [0, 1000] khoanh SÁT MÉP đúng vùng hình vẽ/đồ thị/bảng biến thiên (TUYỆT ĐỐI KHÔNG dính chữ đề bài, đáp án A/B/C/D xung quanh). Phân biệt hình chung/riêng: mỗi câu có hình riêng thì xuất 1 thẻ crop riêng; nhiều câu dùng chung 1 hình thì chỉ xuất 1 thẻ ở đề dẫn chung; 1 câu có nhiều hình con xếp ngang thì khoanh trọn nhóm hình đó.`;
 
       let prompt = "";
       if (customPrompt) {

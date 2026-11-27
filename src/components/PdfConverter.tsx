@@ -18,8 +18,9 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 import EditorToolbar from './EditorToolbar';
-import MarkdownEditor from './MarkdownEditor';
+import MarkdownEditor, { PendingClipImage } from './MarkdownEditor';
 import VisualCropModal from './VisualCropModal';
+import SideBySidePageViewer from './SideBySidePageViewer';
 import { downloadDocxFile, DocxFormattingOptions } from '../utils/docxEquationGenerator';
 import {
   extractEmbeddedImagesFromPdf,
@@ -42,7 +43,11 @@ VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
   Trong đó:
   + X là số thứ tự tăng dần (1, 2, 3...).
   + page là số thứ tự trang/ảnh (bắt đầu từ 1).
-  + ymin, xmin, ymax, xmax là tọa độ chuẩn hóa trong khoảng 0 đến 1000 (trên, trái, dưới, phải) bao trọn toàn bộ hình vẽ, đồ thị, nhãn trục, tên điểm hoặc bảng biến thiên.
+  + ymin, xmin, ymax, xmax là tọa độ chuẩn hóa trong khoảng 0 đến 1000 (trên, trái, dưới, phải).
+  + QUAN TRỌNG VỀ ĐỘ CHÍNH XÁC & PHÂN BIỆT HÌNH CHUNG / HÌNH RIÊNG:
+    * Khoanh SÁT MÉP đúng vùng hình vẽ/đồ thị/bảng biến thiên (chỉ vừa đủ chứa nhãn trục Ox, Oy, tên điểm A, B, C, số liệu trên hình). TUYỆT ĐỐI KHÔNG bao gồm chữ đề bài, đáp án A/B/C/D, số câu hỏi xung quanh.
+    * HÌNH RIÊNG: Mỗi câu hỏi có hình/đồ thị/bảng biến thiên riêng thì xuất 1 thẻ crop riêng ngay dưới câu đó; KHÔNG gộp hình của 2 câu khác nhau vào 1 thẻ.
+    * HÌNH CHUNG: Nếu nhiều câu dùng chung 1 hình/đồ thị/bảng biến thiên (ví dụ đề dẫn "Dựa vào đồ thị sau trả lời câu 1, 2..."), chỉ xuất 1 thẻ crop duy nhất ở phần đề dẫn chung. Nếu 1 câu có nhiều hình con nằm ngang cạnh nhau (ví dụ 3 hình minh họa hoặc 4 đồ thị A,B,C,D), khoanh 1 thẻ bao trọn nhóm hình đó.
 - Nếu đầu vào (từ file Word) đã có sẵn thẻ ![Hình X](image_X), BẮT BUỘC giữ nguyên đúng thẻ đó ở đúng vị trí câu hỏi/đoạn văn tương ứng, không được xóa hay sửa tên thẻ.`;
 
 function buildOcrPrompt(parsingMode: string, continueFromText?: string) {
@@ -99,6 +104,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [cropTargetId, setCropTargetId] = useState('image_1');
   const [cropPage, setCropPage] = useState(1);
+  const [pendingClipImage, setPendingClipImage] = useState<PendingClipImage | null>(null);
 
   // Word export formatting options state (persisted to localStorage)
   const [showWordSettings, setShowWordSettings] = useState(false);
@@ -381,6 +387,37 @@ export default function PdfConverter({ apiKey, model }: Props) {
     setSuccess(`Đã lưu thành công ảnh "${label}" (${cleanId}) và sẵn sàng nhúng vào Word!`);
   };
 
+  const handleSideBySideQuickCrop = (dataUrl: string, pageNumber: number) => {
+    const nextNum = (extractedImagesRef.current.length || 0) + 1;
+    // Unique ID so it can NEVER collide with any previously system-cropped image_X
+    const id = `clip_${Date.now().toString(36)}_${nextNum}`;
+    const label = `Hình cắt ${nextNum}`;
+
+    const newImg: ExtractedPdfImage = {
+      id,
+      label,
+      pageNumber,
+      dataUrl,
+      width: 400,
+      height: 300,
+      format: 'png',
+      sizeBytes: Math.round((dataUrl.length * 3) / 4),
+    };
+
+    const updated = [...extractedImagesRef.current, newImg];
+    extractedImagesRef.current = updated;
+    setExtractedImages(updated);
+
+    const updatedMap = {
+      ...imageMapRef.current,
+      [id]: dataUrl,
+    };
+    imageMapRef.current = updatedMap;
+    setImageMap(updatedMap);
+
+    setPendingClipImage({ id, label, dataUrl });
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const selectedFiles: File[] = Array.from(e.target.files);
@@ -442,6 +479,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
     setExtractedImages([]);
     setImageMap({});
     setCopiedImageId(null);
+    setPendingClipImage(null);
     pageCanvasesRef.current = [];
     extractedImagesRef.current = [];
     imageMapRef.current = {};
@@ -1148,145 +1186,6 @@ export default function PdfConverter({ apiKey, model }: Props) {
         </div>
       )}
 
-      {/* KHU VỰC THÔNG BÁO VÀ QUẢN LÝ HÌNH ẢNH TRÍCH XUẤT */}
-      {isExtractingImages && (
-        <div className="mt-6 p-4 bg-teal-50 dark:bg-teal-950/40 rounded-2xl border border-teal-200 dark:border-teal-800 flex items-center gap-3 text-teal-700 dark:text-teal-300 text-sm">
-          <Loader2 size={18} className="animate-spin shrink-0" />
-          <span>Đang tự động bóc tách các hình ảnh, sơ đồ từ tài liệu...</span>
-        </div>
-      )}
-
-      {(extractedImages.length > 0 || (files.length > 0 && !isProcessing)) && (
-        <div className="mt-6 p-5 bg-gradient-to-r from-teal-50/70 via-blue-50/40 to-slate-50 dark:from-slate-800/90 dark:via-slate-800/70 dark:to-teal-950/30 rounded-3xl border border-teal-200/80 dark:border-teal-800/60 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                <ImageIcon size={20} />
-              </div>
-              <div>
-                <h4 className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
-                  Hình ảnh bóc tách từ tài liệu ({extractedImages.length} ảnh)
-                  <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 rounded-full border border-green-200 dark:border-green-800">
-                    Tự động nhúng vào file Word khi tải về
-                  </span>
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Các thẻ <code className="bg-white/80 dark:bg-slate-700 px-1 py-0.5 rounded font-mono text-teal-700 dark:text-teal-300">![Hình X](image_X)</code> sẽ tự động gắn với ảnh tương ứng khi xuất ra file .docx.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => handleOpenCrop()}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
-                title="Kéo chuột trực tiếp trên trang PDF để cắt đồ thị, hình học, bảng biến thiên"
-              >
-                <Crop size={15} />
-                Cắt ảnh từ PDF / Tài liệu
-              </button>
-
-              <input
-                type="file"
-                accept="image/*"
-                ref={manualImageInputRef}
-                className="hidden"
-                onChange={handleAddManualImage}
-              />
-              <button
-                type="button"
-                onClick={() => manualImageInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-teal-700 dark:text-teal-300 text-xs font-bold rounded-xl border border-teal-200 dark:border-teal-700 shadow-xs transition cursor-pointer"
-              >
-                <ImagePlus size={15} />
-                Thêm ảnh thủ công
-              </button>
-            </div>
-          </div>
-
-          {extractedImages.length === 0 ? (
-            <div className="p-4 bg-white/70 dark:bg-slate-800/60 rounded-2xl border border-dashed border-teal-200 dark:border-teal-800 text-center">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Tài liệu đã được tải lên ({pageCanvasesRef.current.length || files.length} trang). Nếu đề thi có đồ thị, bảng biến thiên hoặc hình học, bạn hãy bấm <strong className="text-teal-600 dark:text-teal-400">"Cắt ảnh từ PDF / Tài liệu"</strong> để khoanh vùng và dán ngay vào đề thi.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {extractedImages.map((img, idx) => {
-                const isCopied = copiedImageId === img.id;
-                return (
-                  <div
-                    key={img.id}
-                    className="group relative bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-2.5 shadow-xs hover:shadow-md transition flex flex-col justify-between"
-                  >
-                    <div className="relative w-full h-28 bg-slate-50 dark:bg-slate-900/50 rounded-xl overflow-hidden flex items-center justify-center p-1 border border-slate-100 dark:border-slate-700/50">
-                      <img
-                        src={img.dataUrl}
-                        alt={img.label}
-                        className="max-w-full max-h-full object-contain"
-                      />
-                      <div className="absolute top-1 left-1 px-1.5 py-0.5 bg-black/60 backdrop-blur-xs text-white rounded text-[10px] font-bold">
-                        #{idx + 1}
-                      </div>
-
-                      <div className="absolute top-1 right-1 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCrop(img.id, img.pageNumber)}
-                          className="p-1 bg-teal-600/90 hover:bg-teal-700 text-white rounded-md shadow-xs cursor-pointer"
-                          title="Cắt lại ảnh này từ tài liệu"
-                        >
-                          <Crop size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteImage(idx)}
-                          className="p-1 bg-red-500/80 hover:bg-red-600 text-white rounded-md shadow-xs cursor-pointer"
-                          title="Xóa ảnh này khỏi danh sách nhúng"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mt-2 text-center">
-                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                        {img.id}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {img.width}x{img.height} px
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleInsertImageTag(img.id, img.label)}
-                        className={`mt-1.5 w-full flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                          isCopied
-                            ? 'bg-green-600 text-white'
-                            : 'bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 hover:bg-teal-600 hover:text-white'
-                        }`}
-                        title={`Chèn ![${img.label}](${img.id}) vào văn bản`}
-                      >
-                      {isCopied ? (
-                        <>
-                          <Check size={12} /> Đã chèn!
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={12} /> Chèn vào bài
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    )}
-
       {/* LIVE PREVIEW EDITOR - SIDE BY SIDE */}
       {resultText && (
         <div className="mt-8 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-sm bg-white dark:bg-slate-800">
@@ -1301,24 +1200,59 @@ export default function PdfConverter({ apiKey, model }: Props) {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-700">
-            {/* Cột trái: Hiển thị ảnh/PDF gốc */}
-            <div className="bg-slate-100 dark:bg-slate-900/50 h-[600px] overflow-y-auto p-4 flex flex-col items-center gap-4 relative">
-              {files.map((file, idx) => {
-                const url = URL.createObjectURL(file);
-                if (file.type.startsWith('image/')) {
-                  return <img key={idx} src={url} alt={`Trang ${idx + 1}`} className="w-full max-w-lg h-auto border border-slate-300 dark:border-slate-600 shadow-sm rounded-lg" />;
-                } else if (file.type === 'application/pdf') {
-                  return <iframe key={idx} src={`${url}#toolbar=0`} className="w-full h-[800px] border border-slate-300 dark:border-slate-600 shadow-sm rounded-lg bg-white" title={`PDF ${idx + 1}`} />;
-                } else {
-                  return <div key={idx} className="p-4 bg-white dark:bg-slate-800 text-slate-500 text-sm rounded-lg w-full text-center">Tệp gốc định dạng Word - Hãy sửa nội dung bên phải.</div>;
-                }
-              })}
-            </div>
+            {/* Cột trái: Hiển thị & kéo chuột cắt trực tiếp từ trang gốc */}
+            <SideBySidePageViewer
+              files={files}
+              pageCanvases={pageCanvasesRef.current}
+              onQuickCrop={handleSideBySideQuickCrop}
+              pendingClipImage={pendingClipImage}
+            />
 
             {/* Cột phải: Khung soạn thảo */}
             <div className="p-0 bg-white dark:bg-slate-800 flex flex-col">
-              <EditorToolbar text={resultText} setText={setResultText} onContinue={handleContinueConvert} isProcessing={isProcessing} />
-              <MarkdownEditor text={resultText} setText={setResultText} imageMap={imageMap} onOpenCrop={handleOpenCrop} />
+              <EditorToolbar
+                text={resultText}
+                setText={setResultText}
+                onContinue={handleContinueConvert}
+                isProcessing={isProcessing}
+                hasPendingImage={Boolean(pendingClipImage)}
+                onPastePendingImage={() => {
+                  if (!pendingClipImage) return;
+                  const tag = `\n\n![${pendingClipImage.label}](${pendingClipImage.id})\n\n`;
+                  setResultText((prev) => (prev ? prev.trimEnd() + tag : tag.trimStart()));
+                  setPendingClipImage(null);
+                }}
+              />
+              <MarkdownEditor
+                text={resultText}
+                setText={setResultText}
+                imageMap={imageMap}
+                onOpenCrop={handleOpenCrop}
+                pendingClipImage={pendingClipImage}
+                onClearPendingClip={() => setPendingClipImage(null)}
+                onRegisterClipboardImage={(dataUrl) => {
+                  const nextNum = (extractedImagesRef.current.length || 0) + 1;
+                  const id = `clip_${Date.now().toString(36)}_${nextNum}`;
+                  const label = `Hình dán ${nextNum}`;
+                  const newImg: ExtractedPdfImage = {
+                    id,
+                    label,
+                    pageNumber: 1,
+                    dataUrl,
+                    width: 400,
+                    height: 300,
+                    format: 'png',
+                    sizeBytes: Math.round((dataUrl.length * 3) / 4),
+                  };
+                  const updated = [...extractedImagesRef.current, newImg];
+                  extractedImagesRef.current = updated;
+                  setExtractedImages(updated);
+                  const updatedMap = { ...imageMapRef.current, [id]: dataUrl };
+                  imageMapRef.current = updatedMap;
+                  setImageMap(updatedMap);
+                  return { id, label };
+                }}
+              />
             </div>
           </div>
 
