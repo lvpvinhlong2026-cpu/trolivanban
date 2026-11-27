@@ -15,11 +15,68 @@ export interface GeminiFileInput {
  * gemini-1.5-pro: Khả năng suy luận logic chuyên sâu
  */
 export const DEFAULT_GEMINI_MODELS = [
-  'gemini-2.0-flash',
-  'gemini-1.5-flash',
-  'gemini-2.5-flash',
-  'gemini-1.5-pro'
+  'gemini-3.8-flash',
+  'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash'
 ];
+
+// Ghi nhớ các model đã báo 404/ngừng hỗ trợ trong phiên để không lặp lại gây chậm
+const deadModelsCache = new Set<string>();
+const discoveredModelsCache: Record<string, string[]> = {};
+
+/**
+ * Tách chuỗi chứa một hoặc nhiều API Key (ngăn cách bởi xuống dòng, dấu phẩy hoặc chấm phẩy).
+ */
+export function parseApiKeys(raw?: string | null): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const parts = raw
+    .split(/[\r\n,;]+/)
+    .map(k => k.trim())
+    .filter(k => k.length >= 10);
+  return Array.from(new Set(parts));
+}
+
+function getOrderedApiKeys(raw?: string | null): string[] {
+  const keys = parseApiKeys(raw);
+  if (keys.length <= 1) return keys;
+  const lastWorkingKey = localStorage.getItem('working_gemini_key');
+  if (!lastWorkingKey || !keys.includes(lastWorkingKey)) return keys;
+  return [lastWorkingKey, ...keys.filter(k => k !== lastWorkingKey)];
+}
+
+async function discoverAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  const cacheKey = apiKey.slice(-8);
+  if (discoveredModelsCache[cacheKey]) return discoveredModelsCache[cacheKey];
+  try {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const models: string[] = (data.models || [])
+      .filter((m: any) =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        typeof m.name === 'string' &&
+        m.name.includes('gemini') &&
+        !/embedding|imagen|veo|tts|aqa|robotics|computer-use|audio|live|omni/i.test(m.name)
+      )
+      .map((m: any) => m.name.replace(/^models\//, ''));
+
+    models.sort((a, b) => {
+      const aStandard = /^gemini-\d+(\.\d+)?-flash/i.test(a) ? 0 : 1;
+      const bStandard = /^gemini-\d+(\.\d+)?-flash/i.test(b) ? 0 : 1;
+      if (aStandard !== bStandard) return aStandard - bStandard;
+      const aFlash = /flash/i.test(a) ? 0 : 1;
+      const bFlash = /flash/i.test(b) ? 0 : 1;
+      if (aFlash !== bFlash) return aFlash - bFlash;
+      return b.localeCompare(a, undefined, { numeric: true });
+    });
+    discoveredModelsCache[cacheKey] = models;
+    return models;
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Gọi trực tiếp Google Gemini API (v1beta) từ trình duyệt
@@ -57,24 +114,39 @@ export async function callGeminiDirectWithFiles(
     }
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: {
-        temperature: temperature,
-        maxOutputTokens: 8192
-      }
-    })
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          temperature: temperature,
+          maxOutputTokens: 16384
+        }
+      })
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error(`Mô hình ${modelName} phản hồi quá lâu (quá 25 giây).`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     const errorMessage = errorData.error?.message || `Lỗi HTTP ${response.status}`;
-    throw new Error(errorMessage);
+    const err: any = new Error(errorMessage);
+    err.status = response.status;
+    throw err;
   }
 
   const data = await response.json();
@@ -94,7 +166,8 @@ export async function callGeminiDirectWithFiles(
 export async function callGeminiAI(
   prompt: string,
   model?: string,
-  imageBase64?: string
+  imageBase64?: string,
+  temperature?: number
 ): Promise<string> {
   const files: GeminiFileInput[] = [];
   if (imageBase64) {
@@ -103,7 +176,7 @@ export async function callGeminiAI(
     files.push({ base64: imageBase64, mimeType });
   }
 
-  return await callGeminiWithFiles(prompt, files, { model });
+  return await callGeminiWithFiles(prompt, files, { model, temperature });
 }
 
 export async function callGeminiWithFiles(
@@ -112,45 +185,120 @@ export async function callGeminiWithFiles(
   options: { model?: string; apiKey?: string; temperature?: number } = {}
 ): Promise<string> {
   const clientApiKey = options.apiKey || localStorage.getItem('gemini_api_key') || '';
-  const preferredModel = options.model || localStorage.getItem('gemini_preferred_model') || 'gemini-2.0-flash';
+  const apiKeys = getOrderedApiKeys(clientApiKey);
+  const preferredModel = options.model || localStorage.getItem('gemini_preferred_model') || DEFAULT_GEMINI_MODELS[0];
   const cachedWorkingModel = localStorage.getItem('working_gemini_model');
 
-  // Danh sách model ưu tiên theo thứ tự tốc độ & độ ổn định
+  // Danh sách model ưu tiên theo thứ tự tốc độ & độ ổn định (loại bỏ model đã báo 404 trong phiên)
   const rawPool = [
     cachedWorkingModel,
     preferredModel,
-    'gemini-2.0-flash',
-    'gemini-1.5-flash',
-    'gemini-2.5-flash',
-    'gemini-1.5-pro'
-  ].filter(Boolean) as string[];
+    ...DEFAULT_GEMINI_MODELS
+  ].filter((m): m is string => Boolean(m) && !deadModelsCache.has(m));
 
-  const modelPool = Array.from(new Set(rawPool));
+  const modelPool = Array.from(new Set(rawPool.length > 0 ? rawPool : DEFAULT_GEMINI_MODELS));
   let lastError: any = null;
+  let validKeyCount = 0;
 
-  // PHƯƠNG ÁN 1: Nếu người dùng đã nhập API Key -> Gọi TRỰC TIẾP Google API (Tốc độ tối đa, chạy mọi nơi kể cả Vercel)
-  if (clientApiKey && clientApiKey.trim()) {
-    for (const modelName of modelPool) {
-      try {
-        const text = await callGeminiDirectWithFiles(
-          prompt,
-          modelName,
-          clientApiKey.trim(),
-          files,
-          options.temperature ?? 0.7
-        );
-        // Lưu lại model này vì nó đã phản hồi thành công tức thì
-        localStorage.setItem('working_gemini_model', modelName);
-        return text;
-      } catch (err: any) {
-        console.warn(`Lỗi khi gọi model ${modelName} trực tiếp:`, err.message || err);
-        lastError = err;
+  // PHƯƠNG ÁN 1: Nếu người dùng đã nhập 1 hoặc nhiều API Key -> Xoay vòng lần lượt từng Key & Model
+  if (apiKeys.length > 0) {
+    let sawApiResponse = false;
+    for (const currentKey of apiKeys) {
+      let keyInvalid = false;
+      let keyQuotaExhausted = false;
+      for (const modelName of modelPool) {
+        if (deadModelsCache.has(modelName)) continue;
+        try {
+          const text = await callGeminiDirectWithFiles(
+            prompt,
+            modelName,
+            currentKey,
+            files,
+            options.temperature ?? 0.7
+          );
+          localStorage.setItem('working_gemini_model', modelName);
+          localStorage.setItem('working_gemini_key', currentKey);
+          return text;
+        } catch (err: any) {
+          const msg = err?.message || String(err);
+          const status = err?.status || 0;
+          if (status > 0) sawApiResponse = true;
+          console.warn(`Lỗi khi gọi model ${modelName} (key ...${currentKey.slice(-4)}):`, msg);
+          if (status === 404 || /404|not found|no longer available/i.test(msg)) {
+            deadModelsCache.add(modelName);
+            if (cachedWorkingModel === modelName) {
+              localStorage.removeItem('working_gemini_model');
+            }
+          }
+          lastError = err;
+          if (/API_KEY_INVALID|key not valid/i.test(msg)) {
+            keyInvalid = true;
+            break; // Key này không hợp lệ -> chuyển ngay sang key tiếp theo
+          }
+          if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+            if (/limit:\s*0/i.test(msg)) {
+              // Model này không có hạn ngạch Free Tier (limit: 0) -> bỏ qua model này, thử model khác trên cùng Key
+              deadModelsCache.add(modelName);
+              continue;
+            }
+            keyQuotaExhausted = true;
+            break; // Key này hết quota -> chuyển ngay sang key tiếp theo
+          }
+        }
+      }
+
+      if (!keyInvalid && !keyQuotaExhausted) {
+        validKeyCount++;
+        // Nếu key hợp lệ nhưng model mặc định bị 404/hết hạn -> tự dò model sống trên key này
+        const liveModels = await discoverAvailableGeminiModels(currentKey);
+        const fallbackPool = liveModels.filter(m => !modelPool.includes(m) && !deadModelsCache.has(m)).slice(0, 6);
+        for (const modelName of fallbackPool) {
+          try {
+            const text = await callGeminiDirectWithFiles(
+              prompt,
+              modelName,
+              currentKey,
+              files,
+              options.temperature ?? 0.7
+            );
+            localStorage.setItem('working_gemini_model', modelName);
+            localStorage.setItem('working_gemini_key', currentKey);
+            return text;
+          } catch (err: any) {
+            const msg = err?.message || String(err);
+            if (err?.status === 404 || /404|not found|no longer available/i.test(msg)) {
+              deadModelsCache.add(modelName);
+            }
+            console.warn(`Lỗi khi gọi model tự dò ${modelName} (key ...${currentKey.slice(-4)}):`, msg);
+            lastError = err;
+            if (err?.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+              if (/limit:\s*0/i.test(msg)) {
+                deadModelsCache.add(modelName);
+                continue;
+              }
+              break;
+            }
+          }
+        }
       }
     }
-    // Nếu gọi trực tiếp thất bại hoàn toàn và có lỗi quota/key
-    const errorMsg = lastError?.message || 'Không thể gọi AI trực tiếp.';
-    if (errorMsg.includes('API_KEY_INVALID') || errorMsg.includes('key not valid')) {
-      throw new Error('Khóa API Key của bạn không hợp lệ. Vui lòng vào Cấu hình (góc trên bên phải) để kiểm tra lại API Key từ Google AI Studio.');
+
+    if (validKeyCount === 0 && apiKeys.length > 0) {
+      const initialMsg = lastError?.message || '';
+      if (initialMsg.includes('API_KEY_INVALID') || initialMsg.includes('key not valid')) {
+        throw new Error('Tất cả API Key bạn nhập đều không hợp lệ. Vui lòng vào Cấu hình (góc trên bên phải) để kiểm tra lại.');
+      }
+    }
+
+    // Nếu đã kết nối trực tiếp được tới Google API nhưng tất cả Key đều lỗi (quota/model) -> báo lỗi ngay, không lặp lại qua proxy gây chậm gấp đôi
+    if (sawApiResponse && lastError) {
+      const errMsg = lastError?.message || '';
+      if (lastError?.status === 429 || /RESOURCE_EXHAUSTED|quota|exceeded/i.test(errMsg)) {
+        throw new Error(
+          `API Key đã hết hạn mức (Quota) hoặc mô hình đang giới hạn Free Tier. Vui lòng vào Cấu hình (bánh răng góc trên phải) thêm nhiều API Key dự phòng hoặc đợi ít phút rồi thử lại. (Chi tiết: ${errMsg.slice(0, 180)}...)`
+        );
+      }
+      throw lastError;
     }
   }
 

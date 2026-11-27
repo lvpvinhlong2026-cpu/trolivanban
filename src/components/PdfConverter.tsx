@@ -35,6 +35,16 @@ interface Props {
   model: string;
 }
 
+const IMAGE_EXTRACTION_GUIDE = `
+VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
+- Nếu trong tài liệu PDF/ảnh có hình ảnh minh họa, hình vẽ hình học, đồ thị hàm số, biểu đồ hoặc bảng biến thiên/bảng xét dấu: BẮT BUỘC phải trích xuất bằng cách chèn thẻ tọa độ ngay bên dưới câu hỏi hoặc đoạn văn tương ứng theo đúng cú pháp:
+  ![Hình X](crop:page,ymin,xmin,ymax,xmax)
+  Trong đó:
+  + X là số thứ tự tăng dần (1, 2, 3...).
+  + page là số thứ tự trang/ảnh (bắt đầu từ 1).
+  + ymin, xmin, ymax, xmax là tọa độ chuẩn hóa trong khoảng 0 đến 1000 (trên, trái, dưới, phải) bao trọn toàn bộ hình vẽ, đồ thị, nhãn trục, tên điểm hoặc bảng biến thiên.
+- Nếu đầu vào (từ file Word) đã có sẵn thẻ ![Hình X](image_X), BẮT BUỘC giữ nguyên đúng thẻ đó ở đúng vị trí câu hỏi/đoạn văn tương ứng, không được xóa hay sửa tên thẻ.`;
+
 function buildOcrPrompt(parsingMode: string, continueFromText?: string) {
   let prompt = '';
   if (parsingMode === 'normal') {
@@ -46,17 +56,21 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
 3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${IMAGE_EXTRACTION_GUIDE}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
   } else if (parsingMode === 'tag_questions') {
     prompt = `Bạn là một chuyên gia OCR và phân tích dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách nội dung văn bản và TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho các câu hỏi trắc nghiệm và câu đúng/sai từ hình ảnh/tài liệu được cung cấp.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU:
 1. Chuyển TẤT CẢ biểu thức toán học sang LaTeX chuẩn ($...$ và $$...$$).
 2. Mở đầu câu trắc nghiệm PHẢI có thẻ: "Câu 1 [B]:", "Câu 2 [H]:", "Câu 3 [VD]:". Đối với Đúng/Sai: "a) [B]...", "b) [H]...".
 3. 4 đáp án A, B, C, D nằm trên các dòng riêng biệt.
-4. Output "Sạch": KHÔNG thêm lời giao tiếp nào.`;
+4. ${IMAGE_EXTRACTION_GUIDE}
+5. Output "Sạch": KHÔNG thêm lời giao tiếp nào.`;
   } else {
     prompt = `Bạn là chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung đề thi trắc nghiệm từ tài liệu được cung cấp sang mã LaTeX chuẩn.
-Mở đầu mỗi câu: "Câu X:". 4 đáp án A, B, C, D trên dòng riêng. Tuyệt đối không tự ý giải bài. Output sạch.`;
+Mở đầu mỗi câu: "Câu X:". 4 đáp án A, B, C, D trên dòng riêng. Tuyệt đối không tự ý giải bài.
+${IMAGE_EXTRACTION_GUIDE}
+Output sạch.`;
   }
 
   if (continueFromText) {
@@ -129,12 +143,12 @@ export default function PdfConverter({ apiKey, model }: Props) {
         if (lowerName.endsWith('.pdf')) {
           try {
             const buf = await f.arrayBuffer();
-            // Render all pages to high-res canvases for visual crop
-            const pageCanvasList = await renderPdfPagesToCanvases(buf, 2.0, 25);
+            // Render all pages to high-res canvases for visual crop (slice copy so pdfjs worker cannot detach buf)
+            const pageCanvasList = await renderPdfPagesToCanvases(buf.slice(0), 2.0, 25);
             canvases.push(...pageCanvasList);
 
             // Also extract embedded raster images if any
-            const imgs = await extractEmbeddedImagesFromPdf(buf);
+            const imgs = await extractEmbeddedImagesFromPdf(buf.slice(0));
             embedded.push(...imgs);
           } catch (pdfErr) {
             console.warn('Không thể bóc tách ảnh từ PDF:', pdfErr);
@@ -519,6 +533,75 @@ export default function PdfConverter({ apiKey, model }: Props) {
             const parser = new DOMParser();
             const docDom = parser.parseFromString(xmlString, "application/xml");
 
+            let domModified = false;
+            const wNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+            // BƯỚC 1a: Chèn thẻ ![Hình X](image_X) vào đúng vị trí ảnh trong Word để Mammoth giữ lại
+            try {
+              const mediaFiles = zip.file(/^word\/media\//);
+              const relsFile = zip.file('word/_rels/document.xml.rels');
+              if (mediaFiles.length > 0 && relsFile) {
+                const mediaToImageId: Record<string, string> = {};
+                mediaFiles.forEach((mf, idx) => {
+                  const id = `image_${idx + 1}`;
+                  mediaToImageId[mf.name] = id;
+                  const baseName = mf.name.replace(/^word\//, '');
+                  mediaToImageId[baseName] = id;
+                });
+
+                const relsXml = await relsFile.async('string');
+                const relsDom = parser.parseFromString(relsXml, "application/xml");
+                const rels = relsDom.getElementsByTagName("Relationship");
+                const rIdToImageId: Record<string, string> = {};
+                for (let i = 0; i < rels.length; i++) {
+                  const rId = rels[i].getAttribute("Id") || '';
+                  const target = (rels[i].getAttribute("Target") || '').replace(/^\/+/, '');
+                  const imgId = mediaToImageId[target] || mediaToImageId[`word/${target}`];
+                  if (rId && imgId) {
+                    rIdToImageId[rId] = imgId;
+                  }
+                }
+
+                const replaceImgNodes = (tagName: string, innerTag: string, attrNames: string[]) => {
+                  const nodes = Array.from(docDom.getElementsByTagName(tagName));
+                  for (let i = nodes.length - 1; i >= 0; i--) {
+                    const node = nodes[i];
+                    const blips = node.getElementsByTagName(innerTag);
+                    let matchedId = '';
+                    for (let j = 0; j < blips.length; j++) {
+                      for (const attr of attrNames) {
+                        const val = blips[j].getAttribute(attr);
+                        if (val && rIdToImageId[val]) {
+                          matchedId = rIdToImageId[val];
+                          break;
+                        }
+                      }
+                      if (matchedId) break;
+                    }
+                    if (matchedId && node.parentNode) {
+                      const num = matchedId.replace('image_', '');
+                      const wText = docDom.createElementNS(wNs, "w:t");
+                      wText.textContent = `\n![Hình ${num}](${matchedId})\n`;
+                      const replacement = node.parentNode.nodeName === 'w:r'
+                        ? wText
+                        : (() => {
+                            const wRun = docDom.createElementNS(wNs, "w:r");
+                            wRun.appendChild(wText);
+                            return wRun;
+                          })();
+                      node.parentNode.replaceChild(replacement, node);
+                      domModified = true;
+                    }
+                  }
+                };
+
+                replaceImgNodes("w:drawing", "a:blip", ["r:embed", "r:link"]);
+                replaceImgNodes("w:pict", "v:imagedata", ["r:id", "o:relid"]);
+              }
+            } catch (imgInjectErr) {
+              console.warn('Lỗi gắn vị trí ảnh trong Word:', imgInjectErr);
+            }
+
             const mathNodes = docDom.getElementsByTagName("m:oMath");
             if (mathNodes.length > 0) {
               setStatus('Đang chuyển đổi công thức Toán học nội tại (OMML -> MathML)...');
@@ -539,7 +622,6 @@ export default function PdfConverter({ apiKey, model }: Props) {
                       let mathmlString = serializer.serializeToString(mathmlFragment);
                       mathmlString = mathmlString.replace(/mml:/g, '').replace(/xmlns:mml/g, 'xmlns');
 
-                      const wNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
                       const wRun = docDom.createElementNS(wNs, "w:r");
                       const wText = docDom.createElementNS(wNs, "w:t");
                       wText.textContent = ` ${mathmlString} `;
@@ -547,16 +629,19 @@ export default function PdfConverter({ apiKey, model }: Props) {
 
                       if (mathNode.parentNode) {
                         mathNode.parentNode.replaceChild(wRun, mathNode);
+                        domModified = true;
                       }
                     }
                   } catch (fragErr) {}
                 }
-
-                const serializer = new XMLSerializer();
-                const modifiedXml = serializer.serializeToString(docDom);
-                zip.file("word/document.xml", modifiedXml);
-                arrayBuffer = await zip.generateAsync({ type: "arraybuffer" });
               }
+            }
+
+            if (domModified) {
+              const serializer = new XMLSerializer();
+              const modifiedXml = serializer.serializeToString(docDom);
+              zip.file("word/document.xml", modifiedXml);
+              arrayBuffer = await zip.generateAsync({ type: "arraybuffer" });
             }
           }
         } catch (preprocessErr) {

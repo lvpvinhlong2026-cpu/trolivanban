@@ -40,6 +40,7 @@ const MindmapGenerator = lazy(() => import('./components/MindmapGenerator'));
 const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'));
 const Geogebra3DTool = lazy(() => import('./components/Geogebra3DTool'));
 const SimulationGenerator = lazy(() => import('./components/SimulationGenerator'));
+const VideoMergerTool = lazy(() => import('./components/VideoMergerTool'));
 const UserGuide = lazy(() => import('./components/UserGuide'));
 
 function getCategoryFromTab(tab: TabId): RibbonCategoryId {
@@ -51,9 +52,11 @@ function getCategoryFromTab(tab: TabId): RibbonCategoryId {
     case 'prompt_notebook':
     case 'prompt_poster':
     case 'prompt_math':
+    case 'prompt_video':
       return 'prompt';
     case 'mindmap':
     case 'infographic':
+    case 'video_merge':
       return 'visual';
     case 'space_3d':
     case 'simulation':
@@ -209,9 +212,9 @@ export default function App() {
     setActiveCategory(cat);
     if (cat === 'docs' && activeTab !== 'pdf' && activeTab !== 'pdfsplit') {
       handleSelectTab('pdf');
-    } else if (cat === 'prompt' && !['prompt_concept', 'prompt_notebook', 'prompt_poster', 'prompt_math'].includes(activeTab)) {
+    } else if (cat === 'prompt' && !['prompt_concept', 'prompt_notebook', 'prompt_poster', 'prompt_math', 'prompt_video'].includes(activeTab)) {
       handleSelectTab('prompt_concept');
-    } else if (cat === 'visual' && activeTab !== 'mindmap' && activeTab !== 'infographic') {
+    } else if (cat === 'visual' && activeTab !== 'mindmap' && activeTab !== 'infographic' && activeTab !== 'video_merge') {
       handleSelectTab('mindmap');
     } else if (cat === 'space_3d' && activeTab !== 'space_3d' && activeTab !== 'simulation') {
       handleSelectTab('space_3d');
@@ -514,6 +517,13 @@ export default function App() {
                 </div>
               )}
 
+              {/* 5D. PROMPT TẠO VIDEO AI TỪ NỘI DUNG */}
+              {visitedTabs.has('prompt_video') && (
+                <div className={activeTab === 'prompt_video' ? 'block animate-fade-in' : 'hidden'}>
+                  <PromptAssistantView apiKey={apiKey} model={preferredModel} initialMode="video" />
+                </div>
+              )}
+
               {/* 6. SƠ ĐỒ TƯ DUY BÀI HỌC (MARKMAP) */}
               {visitedTabs.has('mindmap') && (
                 <div className={activeTab === 'mindmap' ? 'block animate-fade-in' : 'hidden'}>
@@ -525,6 +535,13 @@ export default function App() {
               {visitedTabs.has('infographic') && (
                 <div className={activeTab === 'infographic' ? 'block animate-fade-in' : 'hidden'}>
                   <InfographicGenerator apiKey={apiKey} model={preferredModel} />
+                </div>
+              )}
+
+              {/* 7B. NỐI VIDEO OFFLINE */}
+              {visitedTabs.has('video_merge') && (
+                <div className={activeTab === 'video_merge' ? 'block animate-fade-in' : 'hidden'}>
+                  <VideoMergerTool />
                 </div>
               )}
 

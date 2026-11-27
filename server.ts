@@ -32,15 +32,14 @@ async function startServer() {
 
   // Lazy initialization of Gemini client to prevent crashes if key is omitted on startup
   let aiClients: Record<string, GoogleGenAI> = {};
-  function getGeminiClient(clientKey?: string, modelName: string = 'gemini-2.5-flash'): GoogleGenAI {
-    const safeModelName = typeof modelName === 'string' && modelName ? modelName : 'gemini-2.5-flash';
-    const isV1Alpha = safeModelName.includes('3.0') || safeModelName.includes('3.5') || safeModelName.includes('3-');
-    const apiVersion = isV1Alpha ? 'v1alpha' : 'v1beta';
+  function getGeminiClient(clientKey?: string, modelName: string = 'gemini-3.8-flash'): GoogleGenAI {
+    const safeModelName = typeof modelName === 'string' && modelName ? modelName : 'gemini-3.8-flash';
+    const apiVersion = 'v1beta';
     const key = clientKey || process.env.GEMINI_API_KEY;
     if (!key) {
       throw new Error("GEMINI_API_KEY environment variable is required but missing on the server.");
     }
-    const clientMapKey = `${key}_${apiVersion}`;
+    const clientMapKey = `${key}_${apiVersion}_${safeModelName ? 'v1b' : ''}`;
     if (!aiClients[clientMapKey]) {
        aiClients[clientMapKey] = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion } });
     }
@@ -50,10 +49,136 @@ async function startServer() {
   // Global cache để ghi nhớ model nào đang hoạt động tốt cho từng API Key (tránh việc loop lại các model đã lỗi gây tốn Quota 15 RPM)
   const workingModelCache: Record<string, string> = {};
 
+  const DEFAULT_SERVER_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash"
+  ];
+
+  function parseServerApiKeys(raw?: string): string[] {
+    const keys: string[] = [];
+    if (raw && typeof raw === "string") {
+      for (const part of raw.split(/[\r\n,;]+/)) {
+        const trimmed = part.trim();
+        if (trimmed.length >= 10) keys.push(trimmed);
+      }
+    }
+    if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length >= 10) {
+      keys.push(process.env.GEMINI_API_KEY.trim());
+    }
+    return Array.from(new Set(keys));
+  }
+
+  async function discoverLiveGeminiModels(effectiveKey?: string): Promise<string[]> {
+    const key = effectiveKey || process.env.GEMINI_API_KEY;
+    if (!key) return [];
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      const models: string[] = (data.models || [])
+        .filter((m: any) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m.name === "string" &&
+          m.name.includes("gemini") &&
+          !/embedding|imagen|veo|tts|aqa|robotics|computer-use|audio|live/i.test(m.name)
+        )
+        .map((m: any) => m.name.replace(/^models\//, ""));
+
+      models.sort((a, b) => {
+        const aFlash = /flash/i.test(a) ? 0 : 1;
+        const bFlash = /flash/i.test(b) ? 0 : 1;
+        if (aFlash !== bFlash) return aFlash - bFlash;
+        return b.localeCompare(a, undefined, { numeric: true });
+      });
+      return models;
+    } catch {
+      return [];
+    }
+  }
+
+  async function generateWithAutoFallback(
+    apiKey: string | undefined,
+    preferredModel: string | undefined,
+    contents: any,
+    temperature = 0.7,
+    maxRetries = 1
+  ): Promise<{ text: string; finishReason: string; isFinished: boolean }> {
+    const keysToTry = parseServerApiKeys(apiKey);
+    if (keysToTry.length === 0) {
+      throw new Error("Thiếu Google Gemini API Key. Vui lòng nhập ít nhất 1 API Key trong phần Cấu hình.");
+    }
+
+    const allErrors: string[] = [];
+    let lastError: any = null;
+
+    for (const currentKey of keysToTry) {
+      const clientKeyToUse = currentKey;
+      const cachedModel = workingModelCache[clientKeyToUse];
+      const basePool = [cachedModel, preferredModel, ...DEFAULT_SERVER_MODELS].filter(Boolean) as string[];
+      const initialPool = Array.from(new Set(basePool));
+
+      const tryPool = async (pool: string[]) => {
+        for (let attempt = 1; attempt <= maxRetries; attempt++) {
+          for (const modelName of pool) {
+            try {
+              const client = getGeminiClient(currentKey, modelName);
+              const response = await client.models.generateContent({
+                model: modelName,
+                contents,
+                config: { temperature, maxOutputTokens: 8192 }
+              });
+              if (response && response.text) {
+                const textValue = typeof (response as any).text === "function"
+                  ? await (response as any).text()
+                  : response.text;
+                workingModelCache[clientKeyToUse] = modelName;
+                const finishReason = response.candidates?.[0]?.finishReason || "UNKNOWN";
+                return { text: textValue, finishReason, isFinished: finishReason !== "MAX_TOKENS" };
+              }
+              allErrors.push(`[...${currentKey.slice(-4)}/${modelName}]: No response.text returned`);
+            } catch (err: any) {
+              const msg = err?.message || String(err);
+              console.warn(`Lỗi khi gọi model ${modelName} (key ...${currentKey.slice(-4)}, lần ${attempt}):`, msg);
+              if (cachedModel === modelName && /404|not found|no longer available/i.test(msg)) {
+                delete workingModelCache[clientKeyToUse];
+              }
+              lastError = err;
+              allErrors.push(`[...${currentKey.slice(-4)}/${modelName}]: ${msg}`);
+              if (/API_KEY_INVALID|key not valid/i.test(msg)) {
+                return null; // Key lỗi -> chuyển ngay sang key tiếp theo
+              }
+            }
+          }
+          if (attempt < maxRetries) {
+            await new Promise(resolve => setTimeout(resolve, attempt * 1500));
+          }
+        }
+        return null;
+      };
+
+      const firstResult = await tryPool(initialPool);
+      if (firstResult) return firstResult;
+
+      // Tự động dò model sống trên key này nếu pool mặc định thất bại
+      const liveModels = await discoverLiveGeminiModels(currentKey);
+      const fallbackPool = liveModels.filter(m => !initialPool.includes(m));
+      if (fallbackPool.length > 0) {
+        const discoveredResult = await tryPool(fallbackPool.slice(0, 5));
+        if (discoveredResult) return discoveredResult;
+      }
+    }
+
+    const detail = allErrors.length > 0 ? allErrors.join(" | ") : (lastError?.message || "Unknown error");
+    throw new Error(`Tất cả ${keysToTry.length} API Key & model đều lỗi. Chi tiết: ${detail}`);
+  }
+
   // API endpoint proxy to call Gemini
   app.post("/api/gemini", async (req, res) => {
     try {
-      const { prompt, model = "gemini-2.5-flash", apiKey, imageBase64 } = req.body;
+      const { prompt, model = "gemini-3.8-flash", apiKey, imageBase64 } = req.body;
       if (!prompt && !imageBase64) {
         return res.status(400).json({ error: "Vui lòng truyền dữ liệu đầu vào." });
       }
@@ -69,66 +194,8 @@ async function startServer() {
         ];
       }
 
-      const clientKeyToUse = apiKey || "default";
-      const cachedModel = workingModelCache[clientKeyToUse];
-
-      // Đưa model đã hoạt động thành công lên đầu danh sách để ưu tiên
-      const basePool = [
-        model, 
-        "gemini-2.0-flash", 
-        "gemini-1.5-flash",
-        "gemini-2.5-flash",
-        "gemini-1.5-pro"
-      ];
-      
-      const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool)).filter(Boolean) as string[];
-      let allErrors: string[] = [];
-
-      for (const modelName of MODELS_POOL) {
-        try {
-          const client = getGeminiClient(apiKey, modelName);
-          const response = await client.models.generateContent({
-            model: modelName,
-            contents: contents,
-            config: {
-              temperature: 0.7,
-              maxOutputTokens: 8192,
-            }
-          });
-
-          if (response && response.text) {
-            // @google/genai v2.x returns .text as a string. If it's a function (old SDK), call it.
-            const textValue = typeof (response as any).text === 'function' ? await (response as any).text() : response.text;
-            
-            // Lưu lại model này vì nó đã chạy thành công
-            workingModelCache[clientKeyToUse] = modelName;
-
-            const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
-            const isFinished = finishReason !== 'MAX_TOKENS';
-            return res.json({ text: textValue, finishReason, isFinished });
-          } else {
-             allErrors.push(`[${modelName}]: No response.text returned`);
-          }
-        } catch (err: any) {
-          console.warn(`Lỗi khi gọi model ${modelName}:`, err.message || err);
-          allErrors.push(`[${modelName}]: ${err.message || err}`);
-        }
-      }
-
-      // NẾU TẤT CẢ MODEL ĐỀU THẤT BẠI: Gọi API listModels để xem API Key này có model nào
-      let debugAvailableModels = "";
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
-        if (response.ok) {
-          const data = await response.json();
-          const modelNames = data.models?.map((m: any) => m.name.replace('models/', '')).join(', ') || 'Không có model nào';
-          debugAvailableModels = ` (Các model khả dụng cho API Key của bạn: ${modelNames})`;
-        } else {
-          debugAvailableModels = ` (Không thể lấy danh sách model, HTTP ${response.status})`;
-        }
-      } catch (e) {}
-
-      throw new Error(`Tất cả các model đều lỗi. Chi tiết: ${allErrors.join(' | ')}${debugAvailableModels}`);
+      const result = await generateWithAutoFallback(apiKey, model, contents, 0.7, 1);
+      return res.json(result);
     } catch (error: any) {
       console.error("API Gemini Proxy Exception:", error);
       res.status(500).json({
@@ -150,6 +217,11 @@ async function startServer() {
       if (!targetFiles || targetFiles.length === 0) {
         return res.status(400).json({ error: "Không tìm thấy dữ liệu file." });
       }
+
+      const imageExtractionGuide = `VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
+- Nếu trong tài liệu PDF/ảnh có hình ảnh minh họa, hình vẽ hình học, đồ thị hàm số, biểu đồ hoặc bảng biến thiên/bảng xét dấu: BẮT BUỘC phải trích xuất bằng cách chèn thẻ tọa độ ngay bên dưới câu hỏi hoặc đoạn văn tương ứng theo đúng cú pháp:
+  ![Hình X](crop:page,ymin,xmin,ymax,xmax)
+  Trong đó: X là số thứ tự tăng dần (1, 2, 3...), page là số thứ tự trang/ảnh (bắt đầu từ 1), ymin/xmin/ymax/xmax là tọa độ chuẩn hóa [0, 1000] bao trọn toàn bộ hình vẽ/đồ thị/bảng biến thiên.`;
 
       let prompt = "";
       if (customPrompt) {
@@ -203,7 +275,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
 3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào (ví dụ: "Dưới đây là kết quả...", "Đã hoàn thành..."). CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${imageExtractionGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào (ví dụ: "Dưới đây là kết quả...", "Đã hoàn thành..."). CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "tag_questions") {
         prompt = `Bạn là một chuyên gia OCR và phân tích dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách nội dung văn bản và TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho các câu hỏi trắc nghiệm và câu đúng/sai từ hình ảnh/tài liệu được cung cấp.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU KHÔNG SẼ BỊ LỖI):
@@ -214,7 +287,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Đối với câu hỏi trắc nghiệm Đúng/Sai (có 4 ý a, b, c, d), bạn phải gắn thẻ ngay trước hoặc sau ký tự a, b, c, d. Ví dụ: "a) [B] Nội dung...", "b) [H] Nội dung...".
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
 3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${imageExtractionGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "exam") {
         prompt = `Bạn là một chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung đề thi trắc nghiệm từ hình ảnh/tài liệu được cung cấp.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU KHÔNG SẼ BỊ LỖI):
@@ -223,7 +297,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Mở đầu mỗi câu hỏi PHẢI là "Câu X:" (Ví dụ: Câu 1:, Câu 2:).
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
 3. TUYỆT ĐỐI KHÔNG GIẢI ĐỀ: Nhiệm vụ của bạn CHỈ LÀ TRÍCH XUẤT LẠI NỘI DUNG ĐỀ THI chính xác như bản gốc. KHÔNG tự ý giải bài, KHÔNG đưa ra đáp án đúng.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${imageExtractionGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "similar_exam") {
         prompt = `Bạn là một chuyên gia giáo dục. Nhiệm vụ của bạn là đọc nội dung đề thi/tài liệu được cung cấp (dưới dạng văn bản hoặc hình ảnh) và TẠO RA ${examCount} ĐỀ THI MỚI TƯƠNG TỰ hoàn toàn.
 YÊU CẦU BẮT BUỘC:
@@ -380,45 +455,8 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
         });
       }
 
-      const clientKeyToUse = apiKey || "default";
-      const cachedModel = workingModelCache[clientKeyToUse];
-
-      const basePool = [
-        model, 
-        "gemini-2.0-flash", 
-        "gemini-1.5-flash", 
-        "gemini-2.5-flash", 
-        "gemini-1.5-pro"
-      ];
-      const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool)).filter(Boolean) as string[];
-      let lastError: any = null;
-
-      for (const modelName of MODELS_POOL) {
-        try {
-          const client = getGeminiClient(apiKey, modelName);
-          const response = await client.models.generateContent({
-            model: modelName,
-            contents: contentsArray,
-            config: {
-              temperature: 0.7,
-              maxOutputTokens: 8192,
-            }
-          });
-
-          if (response && response.text) {
-            const textValue = typeof (response as any).text === 'function' ? await (response as any).text() : response.text;
-            workingModelCache[clientKeyToUse] = modelName;
-            const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
-            const isFinished = finishReason !== 'MAX_TOKENS';
-            return res.json({ text: textValue, finishReason, isFinished });
-          }
-        } catch (err: any) {
-          console.warn(`Lỗi khi gọi model ${modelName} cho xử lý file:`, err.message || err);
-          lastError = err;
-        }
-      }
-
-      throw lastError || new Error("Hệ thống AI đang quá tải. Vui lòng thử lại sau vài phút.");
+      const result = await generateWithAutoFallback(apiKey, model, contentsArray, 0.7, 1);
+      return res.json(result);
     } catch (error: any) {
       console.error("API File Convert Exception:", error);
       res.status(500).json({
@@ -435,6 +473,9 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
         return res.status(400).json({ error: "Không tìm thấy dữ liệu văn bản." });
       }
 
+      const wordImageGuide = `VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN:
+- Nếu văn bản đầu vào đã có sẵn thẻ ![Hình X](image_X), BẮT BUỘC giữ nguyên đúng thẻ đó ở đúng vị trí câu hỏi/đoạn văn tương ứng.`;
+
       let prompt = "";
       if (parsingMode === "normal") {
         prompt = `Bạn là một chuyên gia OCR Toán học. Nhiệm vụ của bạn là chuẩn hóa nội dung văn bản (đã được bóc tách từ file Word) sang Markdown và LaTeX chuẩn.
@@ -445,7 +486,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
 3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào (ví dụ: "Dưới đây là kết quả...", "Đã hoàn thành..."). CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${wordImageGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào (ví dụ: "Dưới đây là kết quả...", "Đã hoàn thành..."). CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "tag_questions") {
         prompt = `Bạn là một chuyên gia OCR Toán học. Nhiệm vụ của bạn là chuẩn hóa nội dung văn bản (đã được bóc tách từ file Word) sang Markdown và LaTeX chuẩn, ĐỒNG THỜI TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho các câu hỏi trắc nghiệm và câu đúng/sai.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU KHÔNG SẼ BỊ LỖI):
@@ -456,7 +498,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Đối với câu hỏi trắc nghiệm Đúng/Sai (có 4 ý a, b, c, d), bạn phải gắn thẻ ngay trước hoặc sau ký tự a, b, c, d. Ví dụ: "a) [B] Nội dung...", "b) [H] Nội dung...".
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
 3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${wordImageGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "exam") {
         prompt = `Bạn là một chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung đề thi trắc nghiệm từ tài liệu được cung cấp.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU KHÔNG SẼ BỊ LỖI):
@@ -465,7 +508,8 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Mở đầu mỗi câu hỏi PHẢI là "Câu X:" (Ví dụ: Câu 1:, Câu 2:).
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
 3. TUYỆT ĐỐI KHÔNG GIẢI ĐỀ: Nhiệm vụ của bạn CHỈ LÀ TRÍCH XUẤT LẠI NỘI DUNG ĐỀ THI chính xác như bản gốc. KHÔNG tự ý giải bài, KHÔNG đưa ra đáp án đúng.
-4. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
+4. ${wordImageGuide}
+5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
       } else if (parsingMode === "similar_exam") {
         if (!textContent || textContent.trim().length < 20) {
           return res.status(400).json({ error: "Nội dung đề thi gốc bị rỗng. Vui lòng kiểm tra lại file Word tải lên." });
@@ -654,58 +698,8 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
         prompt += `\n\nNội dung:\n${textContent}`;
       }
 
-      const clientKeyToUse = apiKey || "default";
-      const cachedModel = workingModelCache[clientKeyToUse];
-
-      const basePool = [
-        model, 
-        "gemini-2.5-flash", 
-        "gemini-2.0-flash", 
-        "gemini-1.5-flash", 
-        "gemini-3-flash-preview",
-        "gemini-3.5-flash",
-        "gemini-3-pro-preview",
-        "gemini-1.5-pro"
-      ];
-      const MODELS_POOL = Array.from(new Set(cachedModel ? [cachedModel, ...basePool] : basePool)).filter(Boolean) as string[];
-      let lastError: any = null;
-      const MAX_RETRIES = 3;
-
-      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-        for (const modelName of MODELS_POOL) {
-          try {
-            const client = getGeminiClient(apiKey, modelName);
-            const response = await client.models.generateContent({
-              model: modelName,
-              contents: prompt,
-              config: {
-                temperature: 0.7, // Tăng lên 0.7 để AI linh hoạt giải thích dài, tránh bị cắt cụt do lặp từ
-                maxOutputTokens: 8192,
-              }
-            });
-
-            if (response && response.text) {
-              const textValue = typeof (response as any).text === 'function' ? await (response as any).text() : response.text;
-              workingModelCache[clientKeyToUse] = modelName;
-              const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
-              const isFinished = finishReason !== 'MAX_TOKENS';
-              return res.json({ text: textValue, finishReason, isFinished });
-            }
-          } catch (err: any) {
-            console.warn(`Lỗi khi gọi model ${modelName} cho xử lý Word (Lần thử ${attempt}):`, err.message || err);
-            lastError = err;
-            // Continue to next model if available
-          }
-        }
-        
-        // If all models failed in this attempt, wait before retrying
-        if (attempt < MAX_RETRIES) {
-          console.log(`Đang chờ thử lại (Lần ${attempt + 1})...`);
-          await new Promise(resolve => setTimeout(resolve, attempt * 2000));
-        }
-      }
-
-      throw lastError || new Error("Hệ thống AI đang quá tải. Vui lòng thử lại sau vài phút.");
+      const result = await generateWithAutoFallback(apiKey, model, prompt, 0.7, 2);
+      return res.json(result);
     } catch (error: any) {
       console.error("API Word Convert Exception:", error);
       res.status(500).json({

@@ -1,26 +1,15 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   Compass,
   Sparkles,
   Copy,
   Check,
-  ExternalLink,
-  Upload,
-  Image as ImageIcon,
   Loader2,
   AlertCircle,
-  RotateCcw,
-  Download,
   Lightbulb,
-  Maximize2,
-  Layers,
-  Ruler,
-  HelpCircle,
-  Eye,
-  Camera,
-  CheckCircle2
+  Ruler
 } from 'lucide-react';
-import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
+import { callGeminiAI } from '../utils/gemini';
 
 interface Props {
   apiKey: string;
@@ -28,6 +17,30 @@ interface Props {
 }
 
 const MATH_PRESETS = [
+  {
+    title: 'Gấp hộp chóp cụt từ tấm vuông (8 dm → đáy 3 dm)',
+    icon: '📐',
+    subject: 'Toán 12 - Cực trị Hình học không gian (Chuẩn đề thi)',
+    text: 'Từ một tấm tôn hình vuông A\'B\'C\'D\' có cạnh bằng 8 dm, người ta cắt bỏ bốn phần ở bốn góc (các tứ giác đối xứng tô gạch chéo như D\'EDF) với độ dài cạnh cắt là x dm, sao cho khi gập lại theo các cạnh của hình vuông đáy ABCD cạnh 3 dm ở giữa thì tạo thành một cái hộp không nắp dạng hình chóp cụt tứ giác đều. Vẽ 3 hình xếp ngang: (1) tấm tôn ban đầu có nhãn A\'B\'C\'D\', ABCD, E, F, 3 dm, 8 dm, x dm và 4 góc gạch chéo; (2) hình sau khi cắt bỏ góc và tô màu xanh nhạt đáy ABCD; (3) hình chóp cụt 3D hoàn chỉnh có đáy ABCD tô xanh nhạt và nét khuất đứt.'
+  },
+  {
+    title: 'Cắt 4 góc tấm bìa gấp hộp chữ nhật không nắp',
+    icon: '📦',
+    subject: 'Toán 12 - Ứng dụng Đạo hàm tối ưu Thể tích',
+    text: 'Từ một tấm bìa hình chữ nhật có kích thước 30 cm x 20 cm, người ta cắt bỏ ở bốn góc bốn hình vuông bằng nhau có cạnh x cm (tô gạch chéo) rồi gập phần còn lại lên để được một chiếc hộp hình hộp chữ nhật không nắp. Vẽ 2 hình xếp ngang: hình trải phẳng ghi rõ kích thước 30 cm, 20 cm, cạnh x cm ở 4 góc gạch chéo và đường nét đứt gấp nếp; bên phải là hình hộp chữ nhật 3D không nắp sau khi gấp.'
+  },
+  {
+    title: 'Cắt dây thừng 12 dm thành hình tròn & 2 hình vuông',
+    icon: '🪢',
+    subject: 'Toán 12 - Cực trị Hình học (Sợi dây & Diện tích)',
+    text: 'Cắt một sợi dây thừng dài 12 dm thành hai đoạn: đoạn thứ I uốn thành một đường tròn diện tích S₁ (tô xanh dương nhạt), đoạn thứ II gấp thành hai hình vuông bằng nhau có tổng diện tích S₂ (tô cam nhạt). Vẽ phía trên là sợi dây thừng nằm ngang có thước đo 12 dm và nét đứt đỏ đánh dấu vị trí cắt; phía dưới là 1 hình tròn ghi S₁ và 2 hình vuông bằng nhau bên cạnh kèm nhãn "Tổng diện tích S₂".'
+  },
+  {
+    title: 'Mái nhà kho hình bình hành trong không gian Oxyz',
+    icon: '🏠',
+    subject: 'Toán 12 - Tọa độ Oxyz & Hình học không gian',
+    text: 'Trong hệ trục tọa độ Oxyz (gốc O trùng A), một mái nhà kho hình bình hành ABCD tô màu xanh dương nhạt nghiêng xuống phía dưới: điểm B hạ vuông góc lên tia Ox tại I (ký hiệu góc vuông tại I), điểm D hạ vuông góc lên tia Oy tại K (ký hiệu góc vuông tại K). Vẽ đầy đủ trục Ox, Oy, Oz có mũi tên, nhãn O ≡ A, I, K, B, C, D và nét liền/đứt chuẩn Oxyz.'
+  },
   {
     title: 'Đo chiều cao tòa tháp (Lượng giác bóng nắng)',
     icon: '🏢',
@@ -71,57 +84,17 @@ export default function MathIllustrationView({ apiKey, model }: Props) {
   const [mathStyle, setMathStyle] = useState<'realistic_3d' | 'technical_blueprint' | 'flat_vector' | 'pixar_3d'>('realistic_3d');
   const [aspectRatio, setAspectRatio] = useState<'landscape_16_9' | 'standard_4_3' | 'square_1_1'>('landscape_16_9');
   const [includeDimensionLines, setIncludeDimensionLines] = useState(true);
-  
-  // OCR từ ảnh đề bài
-  const [uploadedImageBase64, setUploadedImageBase64] = useState<string | null>(null);
-  const [isOcrReading, setIsOcrReading] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // Kết quả Prompt
   const [designConcept, setDesignConcept] = useState('');
   const [promptVi, setPromptVi] = useState('');
   const [promptEn, setPromptEn] = useState('');
-  const [previewImageUrls, setPreviewImageUrls] = useState<string[]>([]);
-  
+
   // State quá trình
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
   const [copiedVi, setCopiedVi] = useState(false);
   const [copiedEn, setCopiedEn] = useState(false);
-
-  // Xử lý upload ảnh đề bài
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = reader.result as string;
-      setUploadedImageBase64(base64);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // OCR bóc tách đề bài từ ảnh
-  const handleOcrRead = async () => {
-    if (!uploadedImageBase64) return;
-    setIsOcrReading(true);
-    setError('');
-
-    try {
-      const ocrPrompt = 'Bạn là chuyên gia số hóa đề thi. Hãy đọc kỹ hình ảnh bài toán này và bóc tách nguyên văn nội dung đề bài (bao gồm số liệu, kích thước, giả thiết) thành văn bản thuần túy. KHÔNG giải bài toán, chỉ trích xuất đúng đề bài:';
-      const extracted = await callGeminiAI(ocrPrompt, model || 'gemini-2.0-flash', uploadedImageBase64);
-      if (extracted && extracted.trim()) {
-        setProblemText(extracted.trim());
-      } else {
-        throw new Error('Không đọc được nội dung chữ từ ảnh.');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Lỗi khi đọc chữ từ ảnh bài toán.');
-    } finally {
-      setIsOcrReading(false);
-    }
-  };
 
   // Sinh Prompt minh họa toán
   const handleGeneratePrompt = async () => {
@@ -135,7 +108,6 @@ export default function MathIllustrationView({ apiKey, model }: Props) {
     setDesignConcept('');
     setPromptVi('');
     setPromptEn('');
-    setPreviewImageUrls([]);
 
     try {
       let styleDesc = '';
@@ -184,7 +156,7 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
 [PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH CHUYÊN NGHIỆP] (Dùng để copy dán vào Midjourney, DALL-E 3, Flux, Bing Image Creator):
 (Đoạn prompt tiếng Anh tối ưu hóa đỉnh cao với các thuật ngữ chuyên ngành đồ họa: highly detailed mathematical real-world visualization, realistic perspective, architectural engineering precision, educational clarity, volumetric daylight, 8k resolution, award-winning illustration ${arTag} --no distorted text, blurry labels, messy gibberish).`;
 
-      const fullText = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
+      const fullText = await callGeminiAI(promptToAi, model || 'gemini-3.8-flash');
 
       const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
       const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
@@ -196,21 +168,6 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
 
       setPromptVi(vi);
       setPromptEn(en);
-
-      // Tạo preview ảnh nhanh qua Pollinations Flux
-      if (en) {
-        const cleanEn = en.replace(/--ar\s+\d+:\d+/g, '').replace(/--no.*$/g, '').slice(0, 320);
-        const encoded = encodeURIComponent(cleanEn);
-        const seed1 = Math.floor(Math.random() * 100000);
-        const seed2 = Math.floor(Math.random() * 100000);
-        const w = aspectRatio === 'landscape_16_9' ? 640 : (aspectRatio === 'standard_4_3' ? 512 : 512);
-        const h = aspectRatio === 'landscape_16_9' ? 360 : (aspectRatio === 'standard_4_3' ? 384 : 512);
-
-        setPreviewImageUrls([
-          `https://image.pollinations.ai/prompt/${encoded}?nologo=true&seed=${seed1}&width=${w}&height=${h}&model=flux`,
-          `https://image.pollinations.ai/prompt/${encoded}?nologo=true&seed=${seed2}&width=${w}&height=${h}&model=flux`
-        ]);
-      }
 
     } catch (err: any) {
       setError(err.message || 'Lỗi khi tạo prompt minh họa bài toán thực tế.');
@@ -312,137 +269,75 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
             />
           </div>
 
-          {/* Tải ảnh đề bài từ SGK / Đề thi để OCR */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-300 dark:border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                Hoặc tải ảnh đề bài từ SGK / Đề thi
-              </span>
-              {uploadedImageBase64 && (
-                <button
-                  type="button"
-                  onClick={() => setUploadedImageBase64(null)}
-                  className="text-[11px] text-rose-500 hover:underline"
-                >
-                  Xóa ảnh
-                </button>
-              )}
-            </div>
-
-            <input
-              type="file"
-              ref={imageInputRef}
-              accept="image/*"
-              onChange={handleImageFileChange}
-              className="hidden"
-            />
-
-            {!uploadedImageBase64 ? (
-              <button
-                type="button"
-                onClick={() => imageInputRef.current?.click()}
-                className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition"
-              >
-                <Upload className="w-3.5 h-3.5 text-slate-400" />
-                <span>Chọn ảnh đề bài (.png, .jpg)</span>
-              </button>
-            ) : (
-              <div className="space-y-2">
-                <div className="relative rounded-xl overflow-hidden max-h-32 border border-slate-200 dark:border-slate-700 bg-black/5">
-                  <img src={uploadedImageBase64} alt="Đề bài" className="w-full h-auto object-contain max-h-32" />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleOcrRead}
-                  disabled={isOcrReading}
-                  className="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50"
-                >
-                  {isOcrReading ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>AI đang bóc tách chữ từ ảnh...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Đọc & Bóc tách đề bài vào ô văn bản</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-
           {/* Chọn phong cách vẽ */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-              Phong cách tranh minh họa
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { id: 'realistic_3d', label: '3D Chân thực', sub: 'Ảnh chụp đời thực sắc nét' },
-                { id: 'technical_blueprint', label: 'Bản vẽ Kỹ thuật', sub: 'Blueprint có thước đo & góc' },
-                { id: 'flat_vector', label: 'Đồ họa Phẳng', sub: 'Flat Vector hiện đại cho slide' },
-                { id: 'pixar_3d', label: 'Hoạt hình 3D Pixar', sub: 'Sinh động, thân thiện học sinh' },
-              ].map(st => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setMathStyle(st.id as any)}
-                  className={`p-2.5 rounded-xl text-left border transition ${
-                    mathStyle === st.id
-                      ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-800 dark:text-teal-200 ring-1 ring-teal-500/30'
-                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="font-bold text-xs">{st.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{st.sub}</div>
-                </button>
-              ))}
-            </div>
-          </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Phong cách tranh minh họa
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'realistic_3d', label: '3D Chân thực', sub: 'Ảnh chụp đời thực sắc nét' },
+                    { id: 'technical_blueprint', label: 'Bản vẽ Kỹ thuật', sub: 'Blueprint có thước đo & góc' },
+                    { id: 'flat_vector', label: 'Đồ họa Phẳng', sub: 'Flat Vector hiện đại cho slide' },
+                    { id: 'pixar_3d', label: 'Hoạt hình 3D Pixar', sub: 'Sinh động, thân thiện học sinh' },
+                  ].map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setMathStyle(st.id as any)}
+                      className={`p-2.5 rounded-xl text-left border transition ${
+                        mathStyle === st.id
+                          ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-800 dark:text-teal-200 ring-1 ring-teal-500/30'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">{st.label}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{st.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Tỷ lệ khung hình */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-              Tỷ lệ khung hình
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'landscape_16_9', label: '16 : 9', sub: 'PowerPoint / Slide' },
-                { id: 'standard_4_3', label: '4 : 3', sub: 'Tài liệu & Đề thi' },
-                { id: 'square_1_1', label: '1 : 1', sub: 'Hình vuông' },
-              ].map(ar => (
-                <button
-                  key={ar.id}
-                  type="button"
-                  onClick={() => setAspectRatio(ar.id as any)}
-                  className={`p-2 rounded-xl text-center border transition ${
-                    aspectRatio === ar.id
-                      ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-800 dark:text-teal-200 font-bold'
-                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <div className="text-xs">{ar.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{ar.sub}</div>
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* Tỷ lệ khung hình */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Tỷ lệ khung hình
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'landscape_16_9', label: '16 : 9', sub: 'PowerPoint / Slide' },
+                    { id: 'standard_4_3', label: '4 : 3', sub: 'Tài liệu & Đề thi' },
+                    { id: 'square_1_1', label: '1 : 1', sub: 'Hình vuông' },
+                  ].map(ar => (
+                    <button
+                      key={ar.id}
+                      type="button"
+                      onClick={() => setAspectRatio(ar.id as any)}
+                      className={`p-2 rounded-xl text-center border transition ${
+                        aspectRatio === ar.id
+                          ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500 text-teal-800 dark:text-teal-200 font-bold'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="text-xs">{ar.label}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{ar.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Tùy chọn sư phạm */}
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={includeDimensionLines}
-                onChange={e => setIncludeDimensionLines(e.target.checked)}
-                className="w-4 h-4 text-teal-600 rounded-sm focus:ring-teal-500"
-              />
-              <span>Vẽ kèm các đường dóng kích thước, chiều cao & góc α toán học</span>
-            </label>
-          </div>
+              {/* Tùy chọn sư phạm */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={includeDimensionLines}
+                    onChange={e => setIncludeDimensionLines(e.target.checked)}
+                    className="w-4 h-4 text-teal-600 rounded-sm focus:ring-teal-500"
+                  />
+                  <span>Vẽ kèm các đường dóng kích thước, chiều cao & góc α toán học</span>
+                </label>
+              </div>
 
           {/* Thông báo lỗi nếu có */}
           {error && (
@@ -473,7 +368,7 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
           </button>
         </div>
 
-        {/* CỘT PHẢI: KẾT QUẢ PROMPT & PREVIEW */}
+        {/* CỘT PHẢI: KẾT QUẢ PROMPT */}
         <div className="lg:col-span-7 space-y-5">
           {promptVi || promptEn ? (
             <div className="space-y-5 animate-fade-in">
@@ -509,9 +404,12 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
                     <span>{copiedEn ? 'Đã sao chép!' : 'Sao chép 1-Click'}</span>
                   </button>
                 </div>
-                <div className="p-3.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs leading-relaxed max-h-44 overflow-y-auto border border-slate-800 select-all">
-                  {promptEn}
-                </div>
+                <textarea
+                  rows={6}
+                  value={promptEn}
+                  onChange={e => setPromptEn(e.target.value)}
+                  className="w-full p-3.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs leading-relaxed border border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                />
               </div>
 
               {/* Thẻ Prompt Tiếng Việt (Cho Canva, Gemini, ChatGPT) */}
@@ -532,96 +430,12 @@ HÃY XUẤT RA KẾT QUẢ ĐÚNG 3 PHẦN THEO ĐỊNH DẠNG SAU:
                     <span>{copiedVi ? 'Đã sao chép!' : 'Sao chép 1-Click'}</span>
                   </button>
                 </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs leading-relaxed max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 select-all">
-                  {promptVi}
-                </div>
-              </div>
-
-              {/* XEM TRƯỚC TRANH MINH HỌA TRỰC TIẾP */}
-              {previewImageUrls.length > 0 && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                      <Eye className="w-4 h-4 text-amber-500" />
-                      Xem Trước Tranh Minh Họa AI
-                    </span>
-                    <span className="text-[10px] text-slate-400">Tự động sinh bởi Flux AI</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {previewImageUrls.map((url, idx) => (
-                      <div key={idx} className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 group">
-                        <img
-                          src={url}
-                          alt={`Minh họa ${idx + 1}`}
-                          className="w-full h-auto object-cover group-hover:scale-105 transition duration-300 min-h-[160px]"
-                          loading="lazy"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent opacity-0 group-hover:opacity-100 transition flex items-end justify-between p-3">
-                          <span className="text-[11px] text-white font-medium">Bản vẽ minh họa #{idx + 1}</span>
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={`minh_hoa_toan_${idx + 1}.jpg`}
-                            className="p-1.5 rounded-lg bg-white/90 text-slate-900 hover:bg-white text-xs font-bold flex items-center gap-1 shadow-sm"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Tải ảnh</span>
-                          </a>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* NÚT MỞ NHANH CÁC CÔNG CỤ BÊN NGOÀI */}
-              <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-3">
-                <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
-                  🚀 Phím tắt mở công cụ AI vẽ tranh bằng 1-Click:
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href="https://gemini.google.com/app"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-xs hover:bg-blue-100 transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Mở Google Gemini
-                  </a>
-
-                  <a
-                    href="https://chatgpt.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-xs hover:bg-emerald-100 transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Mở ChatGPT (DALL-E)
-                  </a>
-
-                  <a
-                    href="https://www.canva.com/create/images/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-xs hover:bg-sky-100 transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Mở Canva Magic Media
-                  </a>
-
-                  <a
-                    href="https://www.bing.com/images/create"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-bold text-xs hover:bg-purple-100 transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Mở Bing Image Creator
-                  </a>
-                </div>
+                <textarea
+                  rows={6}
+                  value={promptVi}
+                  onChange={e => setPromptVi(e.target.value)}
+                  className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs leading-relaxed border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500 resize-y"
+                />
               </div>
 
             </div>

@@ -15,6 +15,7 @@ import {
   Compass,
   Brain,
   BarChart3,
+  Film,
   Box,
   Play,
   HelpCircle,
@@ -387,10 +388,10 @@ export default function RibbonCommandPanel({
           TAB 2: PROMPT AI
           ========================================================================= */}
       {activeCategory === 'prompt' && (
-        <div className="flex items-stretch gap-2 shrink-0 h-[84px] w-full">
+        <div className="flex items-stretch gap-2 shrink-0 h-[84px] min-w-full w-max">
           {/* Nhóm 1 – Chế độ Prompt AI */}
-          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800">
-            <div className="flex items-center gap-1.5 flex-1">
+          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800 shrink-0">
+            <div className="flex items-center gap-1.5 flex-1 shrink-0">
               <button
                 type="button"
                 onClick={() => onSelectTab('prompt_concept')}
@@ -431,8 +432,19 @@ export default function RibbonCommandPanel({
                 title="Viết prompt ảnh thực tế bài toán ứng dụng THPT"
               >
                 <Compass size={20} className={`mb-1 ${activeTab === 'prompt_math' ? 'text-[#0F6CBD]' : 'text-emerald-600'}`} />
-                <span className="text-[11px] leading-tight">Toán Thực Tế</span>
+                <span className="text-[11px] leading-tight">Ảnh Toán Thực Tế</span>
                 <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Minh họa đề bài</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('prompt_video')}
+                className={largeBtnClass(activeTab === 'prompt_video')}
+                title="Viết prompt tạo video AI (Veo, Sora, Kling, Runway) từ nội dung cung cấp"
+              >
+                <Film size={20} className={`mb-1 ${activeTab === 'prompt_video' ? 'text-[#0F6CBD]' : 'text-rose-600'}`} />
+                <span className="text-[11px] leading-tight">Prompt Video AI</span>
+                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Veo, Sora, Kling</span>
               </button>
             </div>
             <div className="text-[11px] font-normal text-[#605E5C] dark:text-slate-400 text-center pb-0.5 mt-auto">
@@ -441,8 +453,8 @@ export default function RibbonCommandPanel({
           </div>
 
           {/* Nhóm 2 – Mở nhanh nền tảng AI */}
-          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800">
-            <div className="flex items-center gap-1.5 flex-1">
+          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800 shrink-0">
+            <div className="flex items-center gap-1.5 flex-1 shrink-0">
               <div className="flex flex-col gap-1 justify-center">
                 <div className="flex items-center gap-1">
                   <a
@@ -487,6 +499,16 @@ export default function RibbonCommandPanel({
                     <ExternalLink size={12} className="text-purple-600" />
                     <span>Canva AI</span>
                   </a>
+                  <a
+                    href="https://flow.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={smallBtnClass(false)}
+                    title="Mở Google Flow (Veo) để tạo video AI"
+                  >
+                    <ExternalLink size={12} className="text-rose-600" />
+                    <span>Google Flow</span>
+                  </a>
                 </div>
               </div>
             </div>
@@ -508,10 +530,10 @@ export default function RibbonCommandPanel({
           TAB 3: ĐỒ HỌA & TRỰC QUAN
           ========================================================================= */}
       {activeCategory === 'visual' && (
-        <div className="flex items-stretch gap-2 shrink-0 h-[84px] w-full">
-          {/* Nhóm 1 – Công cụ trực quan */}
-          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800">
-            <div className="flex items-center gap-1.5 flex-1">
+        <div className="flex items-stretch gap-2 shrink-0 h-[84px] min-w-full w-max">
+          {/* Nhóm 1 – Công cụ trực quan & Video */}
+          <div className="flex flex-col justify-between px-2 border-r border-[#E1DFDD] dark:border-slate-800 shrink-0">
+            <div className="flex items-center gap-1.5 flex-1 shrink-0">
               <button
                 type="button"
                 onClick={() => onSelectTab('mindmap')}
@@ -533,9 +555,20 @@ export default function RibbonCommandPanel({
                 <span className="text-[11px] leading-tight">Infographic</span>
                 <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Tóm tắt bài học</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('video_merge')}
+                className={largeBtnClass(activeTab === 'video_merge')}
+                title="Nối 2 hoặc nhiều video trực tiếp trên trình duyệt (Offline)"
+              >
+                <Film size={20} className={`mb-1 ${activeTab === 'video_merge' ? 'text-[#0F6CBD]' : 'text-teal-600'}`} />
+                <span className="text-[11px] leading-tight">Nối Video</span>
+                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Ghép 2+ video</span>
+              </button>
             </div>
             <div className="text-[11px] font-normal text-[#605E5C] dark:text-slate-400 text-center pb-0.5 mt-auto">
-              Trực quan hóa bài giảng
+              Đồ họa & Video
             </div>
           </div>
 

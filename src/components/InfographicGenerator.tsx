@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { callGeminiWithFiles } from '../utils/gemini';
 import {
   Upload,
   FileText,
@@ -249,61 +250,11 @@ Trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo lời chà
 
         if (apiKey && apiKey.trim()) {
           const mimeType = selectedFile.type || (selectedFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-          let lastErr: any = null;
-
-          for (let i = 0; i < candidateModels.length; i++) {
-            const currentModel = candidateModels[i];
-            try {
-              if (i > 0) {
-                setStatusMessage(`Mô hình trước đó đang quá tải, hệ thống đang tự động chuyển sang ${currentModel}...`);
-              }
-
-              const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey.trim()}`;
-
-              const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{
-                    parts: [
-                      { text: systemPrompt + (extraNotes.trim() ? `\n\nYêu cầu bổ sung của giáo viên:\n${extraNotes}` : '') },
-                      { inlineData: { mimeType, data: fileBase64 } }
-                    ]
-                  }],
-                  generationConfig: { temperature: 0.2 }
-                })
-              });
-
-              if (!response.ok) {
-                const errJson = await response.json().catch(() => ({}));
-                const errMsg = errJson.error?.message || `Lỗi API: HTTP ${response.status}`;
-                throw new Error(errMsg);
-              }
-
-              const data = await response.json();
-              rawResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-              if (rawResponse) {
-                lastErr = null;
-                break;
-              }
-            } catch (err: any) {
-              console.warn(`Lỗi khi gọi model ${currentModel}:`, err.message || err);
-              lastErr = err;
-              if (i < candidateModels.length - 1) {
-                await new Promise(r => setTimeout(r, 600));
-                continue;
-              }
-            }
-          }
-
-          if (!rawResponse && lastErr) {
-            throw new Error(
-              lastErr.message?.includes('high demand') || lastErr.message?.includes('503')
-                ? 'Máy chủ AI Google đang tạm thời quá tải tại thời điểm này. Bạn vui lòng bấm nút "Tạo Infographic" thử lại sau vài giây hoặc chọn "Gemini 2.5 Flash" ở phần Cấu hình.'
-                : lastErr.message || 'Lỗi khi kết nối đến AI.'
-            );
-          }
-
+          rawResponse = await callGeminiWithFiles(
+            systemPrompt + (extraNotes.trim() ? `\n\nYêu cầu bổ sung của giáo viên:\n${extraNotes}` : ''),
+            [{ base64: fileBase64, mimeType }],
+            { model, apiKey, temperature: 0.2 }
+          );
         } else {
           // Gọi qua proxy server /api/convert-pdf
           const mimeType = selectedFile.type || (selectedFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');

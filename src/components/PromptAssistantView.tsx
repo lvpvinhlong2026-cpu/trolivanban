@@ -25,7 +25,9 @@ import {
   Users,
   Award,
   Palette,
-  LayoutTemplate
+  LayoutTemplate,
+  Film,
+  Lock
 } from 'lucide-react';
 import MathIllustrationView from './MathIllustrationView';
 import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
@@ -33,11 +35,11 @@ import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
 interface Props {
   apiKey: string;
   model: string;
-  initialMode?: 'concept' | 'notebook' | 'poster' | 'math_realworld';
+  initialMode?: 'concept' | 'notebook' | 'poster' | 'math_realworld' | 'video';
 }
 
 export default function PromptAssistantView({ apiKey, model, initialMode = 'concept' }: Props) {
-  const [activeMode, setActiveMode] = useState<'concept' | 'notebook' | 'poster' | 'math_realworld'>(initialMode);
+  const [activeMode, setActiveMode] = useState<'concept' | 'notebook' | 'poster' | 'math_realworld' | 'video'>(initialMode);
 
   useEffect(() => {
     if (initialMode) {
@@ -50,12 +52,9 @@ export default function PromptAssistantView({ apiKey, model, initialMode = 'conc
   // ==========================================
   const [conceptText, setConceptText] = useState('');
   const [conceptStyle, setConceptStyle] = useState<'puns' | '3d_pixar' | 'flat_vector' | 'chalkboard'>('puns');
-  const [conceptSubject, setConceptSubject] = useState('Toán học');
-  const [conceptGrade, setConceptGrade] = useState('Lớp 12');
   const [conceptDraft, setConceptDraft] = useState('');
   const [conceptPromptVi, setConceptPromptVi] = useState('');
   const [conceptPromptEn, setConceptPromptEn] = useState('');
-  const [previewImageUrls, setPreviewImageUrls] = useState<string[]>([]);
   const [isGeneratingConcept, setIsGeneratingConcept] = useState(false);
   const [conceptError, setConceptError] = useState('');
   const [copiedConceptVi, setCopiedConceptVi] = useState(false);
@@ -95,6 +94,27 @@ export default function PromptAssistantView({ apiKey, model, initialMode = 'conc
   const [copiedPosterVi, setCopiedPosterVi] = useState(false);
   const [copiedPosterEn, setCopiedPosterEn] = useState(false);
 
+  // ==========================================
+  // STATE CHẾ ĐỘ 5: TẠO PROMPT VIDEO AI TỪ NỘI DUNG
+  // ==========================================
+  const [videoSourceText, setVideoSourceText] = useState('');
+  const [videoCharacterDesc, setVideoCharacterDesc] = useState('');
+  const [lockCharacterConsistency, setLockCharacterConsistency] = useState(true);
+  const [videoStyle, setVideoStyle] = useState<
+    '3d_pixar' | 'cinematic' | 'motion_2d' | 'documentary' | 'anime' | 'claymation' | 'watercolor' | 'whiteboard'
+  >('3d_pixar');
+  const [videoDurationMode, setVideoDurationMode] = useState<'ai_auto' | 'multi_scene' | 'single_clip'>('ai_auto');
+  const [videoSceneCount, setVideoSceneCount] = useState<number>(4);
+  const [videoDurationSec, setVideoDurationSec] = useState<number>(30);
+  const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [videoConcept, setVideoConcept] = useState('');
+  const [videoPromptVi, setVideoPromptVi] = useState('');
+  const [videoPromptEn, setVideoPromptEn] = useState('');
+  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
+  const [videoError, setVideoError] = useState('');
+  const [copiedVideoVi, setCopiedVideoVi] = useState(false);
+  const [copiedVideoEn, setCopiedVideoEn] = useState(false);
+
   // =========================================================================
   // XỬ LÝ 1: SINH PROMPT TẠO ẢNH KHÁI NIỆM
   // =========================================================================
@@ -113,16 +133,16 @@ export default function PromptAssistantView({ apiKey, model, initialMode = 'conc
     setConceptDraft('');
     setConceptPromptVi('');
     setConceptPromptEn('');
-    setPreviewImageUrls([]);
 
     try {
       let styleInstruction = '';
       if (conceptStyle === 'puns') {
-        styleInstruction = `PHONG CÁCH: ĐỐ VUI LIÊN TƯỞNG TỪ ĐỒNG ÂM TIẾNG VIỆT (Visual Wordplay).
-Yêu cầu:
-- Tìm 2-3 hình ảnh/sự vật ĐƠN GIẢN trong tiếng Việt sao cho khi ghép tên các sự vật lại tạo thành đúng từng âm tiết của khái niệm "${conceptText}".
-- Ví dụ: "đạo hàm" -> Đạo sĩ + Chiếc hàm răng; "tiệm cận" -> Tiệm bánh/Tiệm may + Chiếc cân; "tích phân" -> Con tích tắc / Tích kê + Bao phân bón.
-- Phải dùng từ đồng âm chuẩn nghĩa đen trong tiếng Việt, tuyệt đối không dùng từ tiếng Anh hoặc sai dấu.`;
+        styleInstruction = `PHONG CÁCH: ĐUỔI HÌNH BẮT CHỮ CHUẨN TIẾNG VIỆT (Visual Wordplay / Rebus Puzzle).
+Yêu cầu BẮT BUỘC để người xem nhìn hình ĐOÁN ĐÚNG NGAY lập tức:
+1. Tách "${conceptText}" thành từng tiếng/âm tiết, với mỗi tiếng hãy chọn 1 hình ảnh/biểu tượng DỄ NHẬN BIẾT NHẤT theo 2 quy tắc ưu tiên:
+   - Ưu tiên 1 (Đồng âm chính xác 100% cả vần lẫn dấu): Chỉ dùng khi có sự vật trùng âm thật (vd: "Bến Tre" = Bến đò + Cây tre; "Đạo hàm" = Đạo sĩ + Hàm răng; "Cần Thơ" = Cái cân + Cuốn thơ).
+   - Ưu tiên 2 (Nghĩa Hán-Việt / Biểu tượng trực quan chuẩn xác khi tiếng đó không có danh từ đồng âm): Tuyệt đối KHÔNG gượng ép sai vần/sai dấu (CẤM bịa kiểu "Vĩnh" thành "Vỉ nướng" hay "bình phong" rất vô lý). Thay vào đó, dùng biểu tượng mang đúng nghĩa tiếng đó: vd "Vĩnh" = biểu tượng vô cực (∞) / đồng hồ cát "vĩnh cửu", "Long" = Con rồng, "Sơn" = Ngọn núi, "Hải" = Biển, "Thiên" = Bầu trời, "Minh" = Mặt trời sáng... Ví dụ: "Vĩnh Long" = Biểu tượng vô cực ∞ (Vĩnh) + Con rồng vàng (Long) đặt cạnh nhau rõ ràng!
+2. Bố cục ảnh phải tách bạch 2-3 hình ảnh rõ nét (có thể đặt cạnh nhau theo thứ tự từ trái sang phải, nền sạch tối giản) để học sinh ghép chữ từ trái qua phải là đoán ra ngay "${conceptText}".`;
       } else if (conceptStyle === '3d_pixar') {
         styleInstruction = `PHONG CÁCH: MINH HỌA 3D HOẠT HÌNH PIXAR (3D Disney/Pixar Character).
 Yêu cầu:
@@ -139,42 +159,38 @@ Yêu cầu:
       }
 
       const promptToAi = `Bạn là Chuyên gia Prompt Engineering hàng đầu thế giới về AI Tạo Ảnh (Midjourney, DALL-E 3, Gemini Imagen, Flux).
-Người dùng là giáo viên cần tạo câu lệnh (Prompt) để tạo ảnh minh họa/ảnh đố vui cho Khái niệm: "${conceptText}" (Môn ${conceptSubject} - ${conceptGrade}).
+Người dùng là giáo viên cần tạo câu lệnh (Prompt) để tạo ảnh minh họa/ảnh đố vui cho Khái niệm: "${conceptText}".
 
 ${styleInstruction}
 
-NHIỆM VỤ CỦA BẠN: Hãy sinh ra 3 phần rõ ràng theo đúng format sau:
+NHIỆM VỤ CỦA BẠN: Đi thẳng vào kết quả, TUYỆT ĐỐI KHÔNG viết lời mở đầu, KHÔNG dùng dấu ### hay ---. Xuất đúng 3 phần ngắn gọn, đủ ý theo format sau:
 
-[PHẦN 1: Ý TƯỞNG SƯ PHẠM]:
-(Mô tả ngắn gọn 2-3 câu bằng tiếng Việt về ý tưởng hình ảnh, các đối tượng chính và cách học sinh liên tưởng đến khái niệm).
+[PHẦN 1: Ý TƯỞNG SƯ PHẠM]
+(Viết ngắn gọn 2-3 câu bằng tiếng Việt về ý tưởng hình ảnh và cách học sinh liên tưởng ra "${conceptText}").
 
-[PHẦN 2: CÂU LỆNH PROMPT TIẾNG VIỆT] (Dùng để copy dán trực tiếp vào Gemini hoặc ChatGPT tiếng Việt):
-(Một đoạn prompt tiếng Việt hoàn chỉnh, miêu tả chi tiết đối tượng, bố cục, góc nhìn, màu sắc, phong cách để AI hiểu và vẽ chuẩn xác).
+[PHẦN 2: CÂU LỆNH PROMPT TIẾNG VIỆT]
+(1 đoạn văn hoàn chỉnh bằng tiếng Việt mô tả chi tiết bố cục, đối tượng, màu sắc, ánh sáng để dán vào Gemini / ChatGPT).
 
-[PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH] (Dùng để copy dán vào Midjourney, DALL-E 3, Flux, Bing Image Creator):
-(Đoạn prompt tiếng Anh tối ưu, sử dụng các từ khóa chất lượng cao như: 8k resolution, cinematic lighting, masterpiece, clean solid background, vivid colors... Có gắn từ khóa phong cách tương ứng).`;
+[PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH]
+(1 đoạn prompt tiếng Anh hoàn chỉnh cho Midjourney / DALL-E 3 / Flux, kèm 8k resolution, clean background, vivid colors).`;
 
-      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
+      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-3.8-flash', undefined, 0.4);
 
-      // Tách các phần kết quả
+      // Tách các phần kết quả và làm sạch dấu ':' hoặc '--- ###' dư thừa
+      const cleanSection = (s: string) =>
+        s.replace(/^[:\s\-*#]+/, '').replace(/[\s\-*#]+$/, '').trim();
+
       const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
       const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
       const part3Match = fullText.match(/\[PHẦN 3:?[^\]]*\]([\s\S]*?)$/i);
 
-      const draft = part1Match ? part1Match[1].trim() : '';
-      const promptVi = part2Match ? part2Match[1].trim() : fullText.trim();
-      const promptEn = part3Match ? part3Match[1].trim() : '';
+      const draft = part1Match ? cleanSection(part1Match[1]) : '';
+      const promptVi = part2Match ? cleanSection(part2Match[1]) : (part1Match ? '' : cleanSection(fullText));
+      const promptEn = part3Match ? cleanSection(part3Match[1]) : '';
 
       setConceptDraft(draft);
       setConceptPromptVi(promptVi);
       setConceptPromptEn(promptEn);
-
-      // Tạo gợi ý preview query
-      const searchKeywords = encodeURIComponent(`${conceptText} math concept illustration`);
-      setPreviewImageUrls([
-        `https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=400&q=80`,
-        `https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=400&q=80`
-      ]);
 
     } catch (err: any) {
       setConceptError(err.message || 'Có lỗi xảy ra khi tạo prompt.');
@@ -304,48 +320,161 @@ Hãy xuất thẳng bản Prompt hoàn chỉnh này bằng tiếng Việt (có c
   // =========================================================================
   // XỬ LÝ 3: SINH PROMPT POSTER THÔNG BÁO
   // =========================================================================
-  const applyPosterPreset = (type: 'khaigiang' | 'stem' | '2011' | 'hsg' | 'rungchuong') => {
-    if (type === 'khaigiang') {
-      setPosterTitle('LỄ KHAI GIẢNG NĂM HỌC MỚI 2026 - 2027');
-      setPosterSubtitle('Vững bước tương lai - Khát vọng vươn xa');
-      setPosterOrganizer('Trường THPT Lê Hoàng Chiếu');
-      setPosterDetails('Thời gian: 07h00 ngày 05/09/2026 tại Sân trường chính. Thành phần: Toàn thể Cán bộ, Giáo viên và Học sinh các khối 10, 11, 12.');
-      setPosterStyle('ceremonial');
-      setPosterAspectRatio('portrait_3_4');
-      setPosterColorTheme('Đỏ cờ & Vàng rực rỡ (Khai mạc, lễ hội truyền thống)');
-    } else if (type === 'stem') {
-      setPosterTitle('NGÀY HỘI KHOA HỌC & SÁNG TẠO STEM EXPO');
-      setPosterSubtitle('Khám phá tri thức - Kiến tạo tương lai');
-      setPosterOrganizer('Câu Lạc Bộ STEM & Đoàn Thanh Niên');
-      setPosterDetails('Thi đấu xe robot dò đường, triển lãm mô hình năng lượng xanh, lập trình AI và thí nghiệm khoa học vui. 08h00 ngày 26/03 tại Hội trường A.');
-      setPosterStyle('scitech');
-      setPosterAspectRatio('portrait_3_4');
-      setPosterColorTheme('Xanh Cyan & Tím Neon (Công nghệ STEM, Futuristic)');
-    } else if (type === '2011') {
-      setPosterTitle('LỄ KỶ NIỆM NGÀY NHÀ GIÁO VIỆT NAM 20/11');
-      setPosterSubtitle('Người thầy - Người thắp sáng ước mơ');
-      setPosterOrganizer('Ban Giám Hiệu & Công Đoàn Trường');
-      setPosterDetails('Chương trình ca múa nhạc tri ân, vinh danh giáo viên dạy giỏi tiêu biểu và triển lãm báo tường học sinh các chi đoàn.');
-      setPosterStyle('modern');
-      setPosterAspectRatio('portrait_3_4');
-      setPosterColorTheme('Xanh navy & Cam ấm áp (Trang trọng, thân thiện)');
-    } else if (type === 'hsg') {
-      setPosterTitle('LỄ TUYÊN DƯƠNG HỌC SINH GIỎI & TRAO HỌC BỔNG TÀI NĂNG');
-      setPosterSubtitle('Tỏa sáng tài năng - Tự hào mái trường');
-      setPosterOrganizer('Hội Khuyến Học & Ban Thi Đua Khen Thưởng');
-      setPosterDetails('Khen thưởng học sinh đạt giải Kỳ thi Học sinh Giỏi cấp Tỉnh, học sinh đỗ thủ khoa và gương học tập vượt khó tiêu biểu.');
-      setPosterStyle('ceremonial');
-      setPosterAspectRatio('portrait_3_4');
-      setPosterColorTheme('Xanh navy & Vàng gold (Trang trọng, vinh danh)');
-    } else {
-      setPosterTitle('HỘI THI RUNG CHUÔNG VÀNG TRI THỨC');
-      setPosterSubtitle('Chinh phục đỉnh cao - Khẳng định bản lĩnh');
-      setPosterOrganizer('Đoàn Trường & Tổ Chuyên Môn Toán - Tin');
-      setPosterDetails('Cuộc thi đấu trí liên môn gồm 100 thí sinh xuất sắc nhất các khối lớp. Phần thưởng giá trị và cúp vô địch Rung Chuông Vàng.');
-      setPosterStyle('dynamic');
-      setPosterAspectRatio('portrait_3_4');
-      setPosterColorTheme('Xanh dương & Cam (Trẻ trung, hiện đại)');
-    }
+  const POSTER_PRESETS: Array<{
+    id: string;
+    label: string;
+    title: string;
+    subtitle: string;
+    organizer: string;
+    details: string;
+    style: 'modern' | 'dynamic' | 'ceremonial' | 'scitech' | 'vintage';
+    ratio: 'portrait_3_4' | 'landscape_16_9' | 'square_1_1';
+    color: string;
+  }> = [
+    {
+      id: 'khaigiang',
+      label: '🔔 Khai giảng',
+      title: 'LỄ KHAI GIẢNG NĂM HỌC MỚI 2026 - 2027',
+      subtitle: 'Vững bước tương lai - Khát vọng vươn xa',
+      organizer: 'Trường THPT Lê Hoàng Chiếu',
+      details: 'Thời gian: 07h00 ngày 05/09/2026 tại Sân trường chính. Thành phần: Toàn thể Cán bộ, Giáo viên và Học sinh các khối 10, 11, 12.',
+      style: 'ceremonial',
+      ratio: 'portrait_3_4',
+      color: 'Đỏ cờ & Vàng rực rỡ (Khai mạc, lễ hội truyền thống)',
+    },
+    {
+      id: 'stem',
+      label: '🚀 Hội thi STEM',
+      title: 'NGÀY HỘI KHOA HỌC & SÁNG TẠO STEM EXPO',
+      subtitle: 'Khám phá tri thức - Kiến tạo tương lai',
+      organizer: 'Câu Lạc Bộ STEM & Đoàn Thanh Niên',
+      details: 'Thi đấu xe robot dò đường, triển lãm mô hình năng lượng xanh, lập trình AI và thí nghiệm khoa học vui. 08h00 ngày 26/03 tại Hội trường A.',
+      style: 'scitech',
+      ratio: 'portrait_3_4',
+      color: 'Xanh Cyan & Tím Neon (Công nghệ STEM, Futuristic)',
+    },
+    {
+      id: '2011',
+      label: '💐 Tri ân 20/11',
+      title: 'LỄ KỶ NIỆM NGÀY NHÀ GIÁO VIỆT NAM 20/11',
+      subtitle: 'Người thầy - Người thắp sáng ước mơ',
+      organizer: 'Ban Giám Hiệu & Công Đoàn Trường',
+      details: 'Chương trình ca múa nhạc tri ân, vinh danh giáo viên dạy giỏi tiêu biểu và triển lãm báo tường học sinh các chi đoàn.',
+      style: 'modern',
+      ratio: 'portrait_3_4',
+      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
+    },
+    {
+      id: 'hsg',
+      label: '🏆 Tuyên dương HSG',
+      title: 'LỄ TUYÊN DƯƠNG HỌC SINH GIỎI & TRAO HỌC BỔNG TÀI NĂNG',
+      subtitle: 'Tỏa sáng tài năng - Tự hào mái trường',
+      organizer: 'Hội Khuyến Học & Ban Thi Đua Khen Thưởng',
+      details: 'Khen thưởng học sinh đạt giải Kỳ thi Học sinh Giỏi cấp Tỉnh, học sinh đỗ thủ khoa và gương học tập vượt khó tiêu biểu.',
+      style: 'ceremonial',
+      ratio: 'portrait_3_4',
+      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
+    },
+    {
+      id: 'rungchuong',
+      label: '🔔 Rung Chuông Vàng',
+      title: 'HỘI THI RUNG CHUÔNG VÀNG TRI THỨC',
+      subtitle: 'Chinh phục đỉnh cao - Khẳng định bản lĩnh',
+      organizer: 'Đoàn Trường & Tổ Chuyên Môn Toán - Tin',
+      details: 'Cuộc thi đấu trí liên môn gồm 100 thí sinh xuất sắc nhất các khối lớp. Phần thưởng giá trị và cúp vô địch Rung Chuông Vàng.',
+      style: 'dynamic',
+      ratio: 'portrait_3_4',
+      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
+    },
+    {
+      id: 'tuyensinh',
+      label: '📢 Thông báo Tuyển sinh',
+      title: 'THÔNG BÁO TUYỂN SINH NĂM HỌC 2026 - 2027',
+      subtitle: 'Môi trường học tập hiện đại - Chắp cánh ước mơ',
+      organizer: 'Hội Đồng Tuyển Sinh Nhà Trường',
+      details: 'Nhận hồ sơ trực tuyến và trực tiếp từ ngày 01/06 đến 20/06/2026. Học bổng ưu đãi dành cho thí sinh đạt thành tích cao. Liên hệ Văn phòng Tuyển sinh.',
+      style: 'modern',
+      ratio: 'portrait_3_4',
+      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
+    },
+    {
+      id: 'hoikhoe',
+      label: '⚽ Hội khỏe Phù Đổng',
+      title: 'HỘI KHỎE PHÙ ĐỔNG & GIẢI THỂ THAO HỌC ĐƯỜNG',
+      subtitle: 'Khỏe để học tập - Khỏe để kiến thiết đất nước',
+      organizer: 'Tổ Thể Dục & Đoàn Thanh Niên',
+      details: 'Các nội dung thi đấu: Bóng đá nam/nữ, Cầu lông, Bóng chuyền, Điền kinh và Kéo co. Khai mạc 07h30 thứ Bảy tại Sân vận động trường.',
+      style: 'dynamic',
+      ratio: 'portrait_3_4',
+      color: 'Đỏ cờ & Vàng rực rỡ (Khai mạc, lễ hội truyền thống)',
+    },
+    {
+      id: 'docsach',
+      label: '📚 Ngày hội Đọc sách',
+      title: 'NGÀY HỘI SÁCH & VĂN HÓA ĐỌC 21/4',
+      subtitle: 'Mở trang sách - Mở tương lai',
+      organizer: 'Thư Viện Trường & Tổ Ngữ Văn',
+      details: 'Trưng bày 1.000 đầu sách hay, thi giới thiệu sách theo chủ đề, góc đổi sách cũ lấy sách mới. Thời gian: 08h00 ngày 21/04 tại Sân thư viện.',
+      style: 'vintage',
+      ratio: 'portrait_3_4',
+      color: 'Xanh lá cây & Trắng (Thân thiện, Môi trường)',
+    },
+    {
+      id: 'vannghe',
+      label: '🎤 Hội diễn Văn nghệ',
+      title: 'HỘI DIỄN VĂN NGHỆ CHÀO MỪNG NGÀY LỄ LỚN',
+      subtitle: 'Giai điệu tuổi hồng - Khát vọng thanh xuân',
+      organizer: 'Ban Văn Thể & Đoàn Trường',
+      details: 'Đêm chung kết với 15 tiết mục ca múa nhạc đặc sắc nhất từ các chi đoàn. Thời gian: 19h00 tối thứ Sáu tại Sân khấu ngoài trời.',
+      style: 'ceremonial',
+      ratio: 'portrait_3_4',
+      color: 'Xanh Cyan & Tím Neon (Công nghệ STEM, Futuristic)',
+    },
+    {
+      id: 'truongthanh',
+      label: '🎓 Tri ân & Trưởng thành',
+      title: 'LỄ TRI ÂN VÀ TRƯỞNG THÀNH KHỐI 12',
+      subtitle: 'Khi tôi 18 - Lưu giữ thanh xuân, vững bước vào đời',
+      organizer: 'Ban Giám Hiệu & Ban Đại Diện Cha Mẹ Học Sinh',
+      details: 'Khoảnh khắc tri ân cha mẹ, thầy cô và ký ức tuổi học trò trước kỳ thi Tốt nghiệp THPT. Thời gian: 18h30 ngày 28/05 tại Hội trường lớn.',
+      style: 'ceremonial',
+      ratio: 'portrait_3_4',
+      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
+    },
+    {
+      id: 'hoitrai',
+      label: '🏕️ Hội trại 26/3',
+      title: 'HỘI TRẠI TRUYỀN THỐNG THANH NIÊN 26/3',
+      subtitle: 'Tuổi trẻ sáng tạo - Xung kích - Tình nguyện',
+      organizer: 'Đoàn TNCS Hồ Chí Minh Nhà Trường',
+      details: 'Thi dựng cổng trại đẹp, trò chơi dân gian, gian hàng ẩm thực và đêm lửa trại truyền thống. Thời gian: 25 - 26/03 tại Khuôn viên trường.',
+      style: 'dynamic',
+      ratio: 'portrait_3_4',
+      color: 'Xanh lá cây & Trắng (Thân thiện, Môi trường)',
+    },
+    {
+      id: 'thongbao_thi',
+      label: '📋 Thông báo Lịch thi / Họp PHHS',
+      title: 'THÔNG BÁO KẾ HOẠCH KIỂM TRA HỌC KỲ & HỌP PHỤ HUYNH',
+      subtitle: 'Chủ động ôn tập - Tự tin bứt phá điểm số',
+      organizer: 'Ban Chuyên Môn Nhà Trường',
+      details: 'Thời gian kiểm tra: từ ngày 15/12 đến 20/12. Học sinh có mặt trước giờ thi 15 phút, mang đầy đủ thẻ học sinh và dụng cụ học tập theo quy định.',
+      style: 'modern',
+      ratio: 'portrait_3_4',
+      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
+    },
+  ];
+
+  const applyPosterPreset = (id: string) => {
+    const preset = POSTER_PRESETS.find(p => p.id === id);
+    if (!preset) return;
+    setPosterTitle(preset.title);
+    setPosterSubtitle(preset.subtitle);
+    setPosterOrganizer(preset.organizer);
+    setPosterDetails(preset.details);
+    setPosterStyle(preset.style);
+    setPosterAspectRatio(preset.ratio);
+    setPosterColorTheme(preset.color);
   };
 
   const handleGeneratePosterPrompt = async () => {
@@ -398,18 +527,20 @@ Thông tin sự kiện do giáo viên cung cấp:
 - TONE MÀU CHỦ ĐẠO: "${posterColorTheme}"
 - ${ratioText}
 
-NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo đúng format sau:
+NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo đúng format sau (BẮT BUỘC đưa đầy đủ nội dung chữ sự kiện lên poster, KHÔNG tạo ảnh nền trống không có chữ):
 
 [PHẦN 1: Ý TƯỞNG THIẾT KẾ & BỐ CỤC THỊ GIÁC]:
-(Mô tả ngắn gọn bằng tiếng Việt: Cấu trúc phân tầng thị giác (Visual Hierarchy), hình ảnh trung tâm minh họa, bảng màu phối hợp, và đặc biệt là KHU VỰC KHOẢNG TRỐNG (Negative Space / Typography Placeholder) ở phía trên hoặc giữa để người dùng chèn chữ tiêu đề bằng Canva/Photoshop mà không bị che khuất).
+(Mô tả ngắn gọn bằng tiếng Việt: Cấu trúc phân tầng thị giác (Visual Hierarchy), hình ảnh trung tâm minh họa, bảng màu phối hợp, và cách sắp xếp typography cho Tiêu đề chính, Slogan, Đơn vị tổ chức và Chi tiết sự kiện sao cho nổi bật, dễ đọc).
 
-[PHẦN 2: CÂU LỆNH PROMPT TIẾNG VIỆT] (Dùng để copy dán trực tiếp vào Gemini hoặc ChatGPT DALL-E 3):
-(Một đoạn prompt tiếng Việt hoàn chỉnh, miêu tả chi tiết bối cảnh, đối tượng trung tâm, phong cách ánh sáng, bảng màu, bố cục chừa sẵn khoảng trống an toàn cho văn bản để AI vẽ ra tấm nền poster chuyên nghiệp).
+[PHẦN 2: CÂU LỆNH PROMPT TIẾNG VIỆT] (Dùng để copy dán trực tiếp vào Gemini hoặc ChatGPT):
+(Một đoạn prompt tiếng Việt hoàn chỉnh, miêu tả chi tiết bối cảnh, đối tượng trung tâm, ánh sáng, bảng màu VÀ BẮT BUỘC yêu cầu AI viết rõ ràng, chính xác các dòng chữ tiếng Việt sau lên poster:
+- Tiêu đề lớn nổi bật: "${posterTitle}"${posterSubtitle ? `\n- Khẩu hiệu/Tiêu đề phụ: "${posterSubtitle}"` : ''}${posterOrganizer ? `\n- Đơn vị tổ chức: "${posterOrganizer}"` : ''}${posterDetails ? `\n- Thông tin chi tiết: "${posterDetails}"` : ''}
+Sắp xếp chữ hài hòa, font chữ hiện đại, sắc nét, không sai chính tả).
 
 [PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH CHUYÊN NGHIỆP] (Dùng để copy dán vào Midjourney, DALL-E 3, Flux, Bing Image Creator, Canva AI):
-(Đoạn prompt tiếng Anh tối ưu với các thuật ngữ đồ họa cao cấp: professional school event poster design, bold layout, clean central/top negative space for typography, stunning visual elements, cinematic lighting, 8k resolution, graphic design masterpiece, vivid aesthetic ${arTag}).`;
+(Đoạn prompt tiếng Anh tối ưu với các thuật ngữ đồ họa cao cấp: professional school event poster design, bold clean typography displaying the exact Vietnamese title "${posterTitle}"${posterSubtitle ? `, subtitle "${posterSubtitle}"` : ''}${posterOrganizer ? `, organizer "${posterOrganizer}"` : ''}, stunning visual elements, cinematic lighting, 8k resolution, graphic design masterpiece, vivid aesthetic ${arTag}).`;
 
-      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-2.0-flash');
+      const fullText: string = await callGeminiAI(promptToAi, model || 'gemini-3.8-flash');
 
       const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
       const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
@@ -425,8 +556,117 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
     }
   };
 
+  // =========================================================================
+  // XỬ LÝ 4: SINH PROMPT TẠO VIDEO AI TỪ NỘI DUNG (GIỮ NGUYÊN NHÂN VẬT)
+  // =========================================================================
+  const VIDEO_PRESETS = [
+    {
+      label: '🎓 Giới thiệu bài học',
+      character: 'Cô giáo Minh Anh, 28 tuổi, người Việt Nam, tóc đen buộc nửa, đeo kính gọng tròn mảnh, mặc áo dài trắng trang nhã.',
+      content: 'Mở đầu tiết học Toán 12 về Ứng dụng Đạo hàm: Cô giáo bước vào lớp học tràn ngập ánh nắng, viết câu hỏi thực tế lên bảng về tối ưu hóa thể tích hộp, sau đó mô hình 3D chiếc hộp bật lên từ mặt bàn để học sinh quan sát trực quan.'
+    },
+    {
+      label: '📐 Bài toán thực tế',
+      character: 'Cậu học sinh Nam, 17 tuổi, người Việt Nam, tóc ngắn gọn gàng, mặc áo sơ mi trắng đồng phục và đeo ba lô xanh.',
+      content: 'Nam đứng trên sân trường dùng giác kế đo góc nâng 42 độ lên đỉnh cột cờ cao, sau đó hình ảnh chuyển sang mô hình đường nét đứt tam giác vuông phát sáng nối từ mắt Nam đến đỉnh cột cờ và chân cột cờ.'
+    },
+    {
+      label: '📜 Kể chuyện Lịch sử / Văn học',
+      character: 'Chú bé liên lạc An, 13 tuổi, mặc áo nâu sồng, đội mũ ca-lô, khuôn mặt lanh lợi, ánh mắt kiên cường.',
+      content: 'An chạy băng qua con đường làng rợp bóng tre xanh lúc bình minh mang theo mật thư, dừng lại quan sát từ sau gốc đa rồi tiếp tục vượt qua cánh đồng lúa.'
+    },
+    {
+      label: '🔬 Thí nghiệm Khoa học',
+      character: 'Nhà khoa học trẻ Linh, 25 tuổi, tóc buộc đuôi ngựa, mặc áo blouse trắng phòng thí nghiệm và đeo kính bảo hộ trong suốt.',
+      content: 'Linh cẩn thận nhỏ từng giọt dung dịch chỉ thị màu vào bình tam giác trong suốt, dung dịch đổi từ không màu sang hồng tím rực rỡ, rồi quay sang mỉm cười giải thích hiện tượng.'
+    }
+  ];
+
+  const handleGenerateVideoPrompt = async () => {
+    if (!videoSourceText.trim()) {
+      setVideoError('Vui lòng nhập nội dung bài học hoặc kịch bản cần tạo prompt video.');
+      return;
+    }
+    if (!apiKey) {
+      setVideoError('Vui lòng cấu hình API Key ở góc trên cùng bên phải trước khi sử dụng.');
+      return;
+    }
+
+    setIsGeneratingVideo(true);
+    setVideoError('');
+    setVideoConcept('');
+    setVideoPromptVi('');
+    setVideoPromptEn('');
+
+    try {
+      const styleMap: Record<string, string> = {
+        '3d_pixar': 'Hoạt hình 3D phong cách Pixar / Disney giáo dục (3D Pixar animation style, expressive lighting, clean textures, vibrant colors)',
+        'cinematic': 'Điện ảnh người thật 3D chân thực (Photorealistic cinematic 4K, natural daylight, smooth camera movement, shallow depth of field)',
+        'motion_2d': 'Đồ họa chuyển động 2D hiện đại (Modern 2D motion graphics, flat vector animation, clean educational icons and smooth transitions)',
+        'documentary': 'Phim tài liệu khoa học (National Geographic documentary style, macro & aerial shots, realistic physics and atmosphere)',
+        'anime': 'Hoạt hình Anime Nhật Bản cao cấp (High-quality Japanese Anime style, Makoto Shinkai inspired lighting, crisp cel shading, expressive character)',
+        'claymation': 'Hoạt hình Đất nặn Stop-Motion (Stop-motion claymation style, handcrafted miniature set, tactile clay texture, soft studio lighting)',
+        'watercolor': 'Tranh Màu nước Chuyển động Nghệ thuật (Animated watercolor painting style, gentle ink wash, poetic atmosphere, storybook aesthetic)',
+        'whiteboard': 'Video Vẽ tay Bảng trắng / Bảng phấn Sư phạm (Educational whiteboard & chalkboard explainer animation, hand-drawn sketch lines, clear visual storytelling)'
+      };
+
+      const safeSec = Math.max(5, Math.min(300, Number(videoDurationSec) || 30));
+      const safeScenes = Math.max(2, Math.min(15, Number(videoSceneCount) || 4));
+      const durationInstruction = videoDurationMode === 'single_clip'
+        ? `1 cảnh quay liên tục dài đúng ${safeSec} giây (Single continuous shot, duration: ${safeSec}s) tối ưu cho Google Veo, Sora, Kling, Runway.`
+        : videoDurationMode === 'multi_scene'
+          ? `Tổng thời lượng video: ${safeSec} giây. Hãy chia thành ĐÚNG ${safeScenes} phân cảnh nối tiếp nhau, ghi rõ mốc thời gian cụ thể cho từng cảnh (ví dụ: Scene 1 [00:00 - ...], Scene 2...) sao cho tổng thời gian vừa đúng ${safeSec} giây.`
+          : `Tổng thời lượng video: ${safeSec} giây. Hãy TỰ PHÂN TÍCH độ dài, số ý/hành động và diễn biến của nội dung để ĐỀ XUẤT SỐ PHÂN CẢNH TỐI ƯU NHẤT (mỗi cảnh khoảng 5-8 giây, thường từ 2 đến 12 cảnh). Ngay đầu [PHẦN 1], bắt buộc ghi rõ: "🎯 ĐỀ XUẤT SỐ PHÂN CẢNH: [Số cảnh] phân cảnh" kèm lý do chia cảnh ngắn gọn, sau đó chia mốc thời gian cụ thể cho từng Scene sao cho tổng thời gian vừa đúng ${safeSec} giây.`;
+
+      const characterRule = lockCharacterConsistency
+        ? `QUY TẮC BẮT BUỘC GIỮ NGUYÊN NHÂN VẬT XUYÊN SUỐT CÁC PHÂN CẢNH (CHARACTER CONSISTENCY LOCK):
+- Nhân vật do người dùng mô tả: "${videoCharacterDesc.trim() || 'Tự thiết kế 1 nhân vật chính phù hợp nhất với nội dung'}"
+- BẮT BUỘC tạo ra một [CHARACTER ANCHOR] cố định cực kỳ chi tiết (giới tính, độ tuổi, quốc tịch/khuôn mặt, kiểu tóc, màu mắt, trang phục cụ thể, phụ kiện) ở đầu prompt.
+- TRONG MỖI PHÂN CẢNH (Scene 1, Scene 2, Scene 3...), BẮT BUỘC lặp lại NGUYÊN VĂN cụm mô tả nhân vật cố định đó (giữ nguyên tên/ngoại hình/trang phục 100%, tuyệt đối không thay đổi quần áo hay kiểu tóc giữa các cảnh), chỉ thay đổi hành động, biểu cảm, góc máy và bối cảnh.`
+        : 'Thiết kế nhân vật và bối cảnh tự nhiên theo diễn biến nội dung.';
+
+      const promptToAi = `Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Veo 2/3, OpenAI Sora, Kling AI, Runway Gen-3/4).
+
+NỘI DUNG CUNG CẤP:
+"""
+${videoSourceText}
+"""
+
+CẤU HÌNH VIDEO:
+- Phong cách: ${styleMap[videoStyle]}
+- Cấu trúc thời lượng: ${durationInstruction}
+- Tỷ lệ khung hình: ${videoAspectRatio === '16:9' ? '16:9 Ngang (YouTube, PowerPoint, Trình chiếu)' : '9:16 Dọc (TikTok, Reels, YouTube Shorts)'}
+- ${characterRule}
+
+HÃY XUẤT RA ĐÚNG 3 PHẦN THEO FORMAT SAU:
+
+[PHẦN 1: TÓM TẮT KỊCH BẢN & HỒ SƠ NHÂN VẬT CỐ ĐỊNH]:
+(Ghi rõ bằng tiếng Việt: Hồ sơ nhân vật cố định (Character Anchor) để giữ đồng nhất khuôn mặt/trang phục và tóm tắt nhịp chuyển động, góc máy qua từng phân cảnh).
+
+[PHẦN 2: CÂU LỆNH PROMPT VIDEO TIẾNG VIỆT] (Dùng cho Google Gemini / Veo / CapCut AI):
+(Câu lệnh đầy đủ theo từng phân cảnh Scene 1, Scene 2... Có mô tả góc máy, ánh sáng, chuyển động và LẶP LẠI ĐÚNG mô tả nhân vật cố định trong mỗi phân cảnh để AI không đổi nhân vật).
+
+[PHẦN 3: CÂU LỆNH PROMPT VIDEO TIẾNG ANH CHUYÊN NGHIỆP] (Dùng cho Veo, Sora, Kling, Runway, Luma):
+(Prompt tiếng Anh chuẩn điện ảnh, ghi rõ [Character Anchor: ...] ở đầu và lặp lại chính xác mô tả nhân vật đó trong từng Scene 1, Scene 2..., kèm camera movement, lighting, style, aspect ratio ${videoAspectRatio}, consistent character appearance across all scenes, 4k, smooth motion).`;
+
+      const fullText = await callGeminiAI(promptToAi, model || 'gemini-3.8-flash');
+
+      const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
+      const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
+      const part3Match = fullText.match(/\[PHẦN 3:?[^\]]*\]([\s\S]*?)$/i);
+
+      setVideoConcept(part1Match ? part1Match[1].trim() : '');
+      setVideoPromptVi(part2Match ? part2Match[1].trim() : fullText.trim());
+      setVideoPromptEn(part3Match ? part3Match[1].trim() : '');
+    } catch (err: any) {
+      setVideoError(err.message || 'Có lỗi xảy ra khi tạo prompt video.');
+    } finally {
+      setIsGeneratingVideo(false);
+    }
+  };
+
   // Sao chép Prompt vào clipboard
-  const copyToClipboard = (text: string, type: 'concept_vi' | 'concept_en' | 'notebook' | 'poster_vi' | 'poster_en') => {
+  const copyToClipboard = (text: string, type: 'concept_vi' | 'concept_en' | 'notebook' | 'poster_vi' | 'poster_en' | 'video_vi' | 'video_en') => {
     navigator.clipboard.writeText(text);
     if (type === 'concept_vi') {
       setCopiedConceptVi(true);
@@ -443,6 +683,12 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
     } else if (type === 'poster_en') {
       setCopiedPosterEn(true);
       setTimeout(() => setCopiedPosterEn(false), 2000);
+    } else if (type === 'video_vi') {
+      setCopiedVideoVi(true);
+      setTimeout(() => setCopiedVideoVi(false), 2000);
+    } else if (type === 'video_en') {
+      setCopiedVideoEn(true);
+      setTimeout(() => setCopiedVideoEn(false), 2000);
     }
   };
 
@@ -496,55 +742,6 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                 placeholder="VD: Đạo hàm, Tích phân, Tiệm cận, Khúc xạ ánh sáng..."
                 className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-800 dark:text-slate-100 placeholder-slate-400"
               />
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="text-[11px] text-slate-400">Gợi ý nhanh:</span>
-                {['Đạo hàm', 'Tích phân', 'Tiệm cận', 'Vectơ', 'Liên kết ion', 'Khúc xạ'].map(item => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setConceptText(item)}
-                    className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-teal-50 hover:text-teal-700 transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Môn học & Lớp */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Môn học
-                </label>
-                <select
-                  value={conceptSubject}
-                  onChange={e => setConceptSubject(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
-                >
-                  <option value="Toán học">Toán học</option>
-                  <option value="Vật lý">Vật lý</option>
-                  <option value="Hóa học">Hóa học</option>
-                  <option value="Sinh học">Sinh học</option>
-                  <option value="Tin học">Tin học</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Khối lớp
-                </label>
-                <select
-                  value={conceptGrade}
-                  onChange={e => setConceptGrade(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
-                >
-                  <option value="Lớp 10">Lớp 10</option>
-                  <option value="Lớp 11">Lớp 11</option>
-                  <option value="Lớp 12">Lớp 12</option>
-                  <option value="THCS">THCS</option>
-                </select>
-              </div>
             </div>
 
             {/* Phong cách tạo ảnh */}
@@ -707,9 +904,12 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap select-all">
-                    {conceptPromptVi}
-                  </div>
+                  <textarea
+                    rows={6}
+                    value={conceptPromptVi}
+                    onChange={e => setConceptPromptVi(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-teal-500 resize-y"
+                  />
                 </div>
 
                 {/* 3. CÂU LỆNH PROMPT TIẾNG ANH (MIDJOURNEY / DALL-E) */}
@@ -728,48 +928,12 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap select-all">
-                    {conceptPromptEn}
-                  </div>
-                </div>
-
-                {/* 4. CÁC NÚT MỞ NHANH CÔNG CỤ TẠO ẢNH */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-3xl border border-slate-200 dark:border-slate-700 space-y-2.5">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                    🚀 Mở nhanh các công cụ AI tạo ảnh (Dán prompt vào để vẽ ngay):
-                  </span>
-
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href="https://gemini.google.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-bold text-xs hover:bg-teal-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở Google Gemini
-                    </a>
-
-                    <a
-                      href="https://chatgpt.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-xs hover:bg-emerald-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở ChatGPT (DALL-E)
-                    </a>
-
-                    <a
-                      href="https://www.midjourney.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-bold text-xs hover:bg-purple-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở Midjourney
-                    </a>
-                  </div>
+                  <textarea
+                    rows={6}
+                    value={conceptPromptEn}
+                    onChange={e => setConceptPromptEn(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-teal-500 resize-y"
+                  />
                 </div>
               </div>
             ) : (
@@ -997,9 +1161,13 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                   </button>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap select-all max-h-[460px] overflow-y-auto">
-                  {generatedNotebookPrompt || 'Đang biên soạn câu lệnh...'}
-                </div>
+                <textarea
+                  rows={14}
+                  value={generatedNotebookPrompt}
+                  onChange={e => setGeneratedNotebookPrompt(e.target.value)}
+                  placeholder="Đang biên soạn câu lệnh..."
+                  className="w-full p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                />
 
                 {/* HƯỚNG DẪN 3 BƯỚC & NÚT MỞ NHANH */}
                 <div className="p-4 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 space-y-3">
@@ -1063,17 +1231,11 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                 Chọn nhanh mẫu sự kiện phổ biến:
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: 'khaigiang', label: '🔔 Khai giảng' },
-                  { id: 'stem', label: '🚀 Hội thi STEM' },
-                  { id: '2011', label: '💐 Tri ân 20/11' },
-                  { id: 'hsg', label: '🏆 Tuyên dương HSG' },
-                  { id: 'rungchuong', label: '🔔 Rung Chuông Vàng' },
-                ].map(item => (
+                {POSTER_PRESETS.map(item => (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => applyPosterPreset(item.id as any)}
+                    onClick={() => applyPosterPreset(item.id)}
                     className="text-[11px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800 transition font-medium cursor-pointer"
                   >
                     {item.label}
@@ -1250,9 +1412,12 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap select-all max-h-[250px] overflow-y-auto">
-                    {posterPromptVi}
-                  </div>
+                  <textarea
+                    rows={7}
+                    value={posterPromptVi}
+                    onChange={e => setPosterPromptVi(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-amber-500 resize-y"
+                  />
                 </div>
 
                 {/* 3. CÂU LỆNH PROMPT TIẾNG ANH (MIDJOURNEY / DALL-E / CANVA AI) */}
@@ -1271,61 +1436,17 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap select-all max-h-[250px] overflow-y-auto">
-                    {posterPromptEn}
-                  </div>
+                  <textarea
+                    rows={7}
+                    value={posterPromptEn}
+                    onChange={e => setPosterPromptEn(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-amber-500 resize-y"
+                  />
                 </div>
 
-                {/* 4. CÁC NÚT MỞ NHANH CÔNG CỤ TẠO POSTER */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-3xl border border-slate-200 dark:border-slate-700 space-y-2.5">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                    🚀 Mở nhanh các công cụ tạo Poster AI (Dán câu lệnh để vẽ nền & bố cục):
-                  </span>
-
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href="https://gemini.google.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-xs hover:bg-amber-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở Google Gemini
-                    </a>
-
-                    <a
-                      href="https://chatgpt.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-xs hover:bg-emerald-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở ChatGPT (DALL-E)
-                    </a>
-
-                    <a
-                      href="https://www.canva.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-xs hover:bg-sky-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở Canva Poster
-                    </a>
-
-                    <a
-                      href="https://www.midjourney.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-bold text-xs hover:bg-purple-100 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Mở Midjourney
-                    </a>
-                  </div>
-
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    💡 Mẹo: AI sẽ vẽ phông nền và bố cục minh họa kèm khoảng trống an toàn. Thầy cô chỉ cần tải ảnh về và mở trên Canva hoặc PowerPoint để chèn chữ thông báo chi tiết rất đẹp mắt!
+                <div className="p-3.5 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-700">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    💡 Mẹo: Bạn có thể sửa trực tiếp nội dung câu lệnh ngay trong ô phía trên trước khi bấm <strong>"Sao chép Prompt"</strong> để dán sang Gemini / ChatGPT / Canva.
                   </p>
                 </div>
               </div>
@@ -1351,6 +1472,328 @@ NHIỆM VỤ CỦA BẠN: Hãy phân tích và sinh ra 3 phần rõ ràng theo �
       ====================================================================== */}
       {activeMode === 'math_realworld' && (
         <MathIllustrationView apiKey={apiKey} model={model} />
+      )}
+
+      {/* =====================================================================
+          5. NỘI DUNG CHẾ ĐỘ 5: TẠO PROMPT VIDEO AI TỪ NỘI DUNG (GIỮ NHÂN VẬT)
+      ====================================================================== */}
+      {activeMode === 'video' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* CỘT TRÁI: NHẬP NỘI DUNG & NHÂN VẬT CỐ ĐỊNH */}
+          <div className="lg:col-span-5 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700">
+              <span className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                <Film className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                Biên Soạn Prompt Tạo Video AI
+              </span>
+            </div>
+
+            {/* Mẫu gợi ý nhanh */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
+                Chọn nhanh mẫu kịch bản:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {VIDEO_PRESETS.map((p, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setVideoSourceText(p.content);
+                      setVideoCharacterDesc(p.character);
+                      setLockCharacterConsistency(true);
+                      setVideoError('');
+                    }}
+                    className="text-[11px] px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200/80 dark:border-rose-800 transition font-medium cursor-pointer"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Nội dung cung cấp */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                Nội dung cần chuyển thành Video <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                value={videoSourceText}
+                onChange={e => setVideoSourceText(e.target.value)}
+                placeholder="Dán nội dung bài học, câu chuyện, tình huống thực tế hoặc kịch bản muốn AI tạo video..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-500 text-slate-800 dark:text-slate-100 placeholder-slate-400 leading-relaxed"
+              />
+            </div>
+
+            {/* Hồ sơ nhân vật cố định */}
+            <div className="p-3.5 rounded-2xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800/50 space-y-2.5">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-rose-800 dark:text-rose-300">
+                <input
+                  type="checkbox"
+                  checked={lockCharacterConsistency}
+                  onChange={e => setLockCharacterConsistency(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded-sm focus:ring-rose-500"
+                />
+                <Lock className="w-3.5 h-3.5" />
+                <span>Giữ nguyên nhân vật xuyên suốt các phân cảnh</span>
+              </label>
+
+              {lockCharacterConsistency && (
+                <div className="space-y-1">
+                  <textarea
+                    rows={2}
+                    value={videoCharacterDesc}
+                    onChange={e => setVideoCharacterDesc(e.target.value)}
+                    placeholder="Mô tả nhân vật cố định (vd: Cô giáo trẻ đeo kính, áo dài trắng; hoặc để trống để AI tự tạo hồ sơ nhân vật cố định)..."
+                    className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 focus:outline-none focus:ring-2 focus:ring-rose-500 text-slate-800 dark:text-slate-100 placeholder-slate-400"
+                  />
+                  <p className="text-[10px] text-rose-700/80 dark:text-rose-300/80">
+                    AI sẽ khóa mô tả ngoại hình, trang phục nhân vật và lặp lại chính xác trong từng phân cảnh.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Phong cách Video */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                Phong cách Video (8 phong cách)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: '3d_pixar', label: '🎬 3D Hoạt hình Pixar', sub: 'Sinh động, giáo dục' },
+                  { id: 'cinematic', label: '🎥 Điện ảnh Chân thực', sub: 'Người thật 4K sắc nét' },
+                  { id: 'motion_2d', label: '✨ Motion Graphics 2D', sub: 'Đồ họa phẳng hiện đại' },
+                  { id: 'documentary', label: '🔬 Tài liệu Khoa học', sub: 'Khám phá trực quan' },
+                  { id: 'anime', label: '🌸 Anime Nhật Bản', sub: 'Sắc nét, giàu cảm xúc' },
+                  { id: 'claymation', label: '🧸 Đất nặn Stop-Motion', sub: 'Thủ công độc đáo' },
+                  { id: 'watercolor', label: '🎨 Màu nước Nghệ thuật', sub: 'Nhẹ nhàng, văn học' },
+                  { id: 'whiteboard', label: '✏️ Vẽ tay / Bảng phấn', sub: 'Giảng bài trực quan' }
+                ].map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setVideoStyle(st.id as any)}
+                    className={`p-2.5 rounded-xl text-left border transition cursor-pointer ${
+                      videoStyle === st.id
+                        ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-500 text-rose-800 dark:text-rose-200 ring-1 ring-rose-500/30'
+                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">{st.label}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{st.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Tùy chọn Thời lượng Video */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Thời lượng Video (giây)
+                </label>
+                <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                  {videoDurationSec} giây {videoDurationSec >= 60 ? `(${(videoDurationSec / 60).toFixed(1).replace('.0', '')} phút)` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[8, 15, 30, 45, 60, 90, 120].map(sec => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setVideoDurationSec(sec)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      videoDurationSec === sec
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-rose-50'
+                    }`}
+                  >
+                    {sec < 60 ? `${sec}s` : `${sec / 60} phút (${sec}s)`}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1 ml-auto">
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={videoDurationSec}
+                    onChange={e => setVideoDurationSec(Math.max(5, Math.min(300, Number(e.target.value) || 5)))}
+                    className="w-16 px-2 py-1 rounded-lg text-xs text-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold"
+                    title="Nhập số giây tùy chỉnh (5 - 300s)"
+                  />
+                  <span className="text-[11px] text-slate-400">giây</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Cấu trúc cảnh & Tỷ lệ */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Cấu trúc phân cảnh
+                </label>
+                <select
+                  value={videoDurationMode}
+                  onChange={e => setVideoDurationMode(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                >
+                  <option value="ai_auto">✨ AI tự gợi ý số cảnh theo nội dung</option>
+                  <option value="multi_scene">🎬 Tự chọn số phân cảnh cố định</option>
+                  <option value="single_clip">🎞️ 1 cảnh quay liên tục</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Tỷ lệ khung hình
+                </label>
+                <select
+                  value={videoAspectRatio}
+                  onChange={e => setVideoAspectRatio(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                >
+                  <option value="16:9">16:9 Ngang (Slide/YouTube)</option>
+                  <option value="9:16">9:16 Dọc (Shorts/TikTok)</option>
+                </select>
+              </div>
+            </div>
+
+            {videoDurationMode === 'multi_scene' && (
+              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Số phân cảnh muốn chia:
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={2}
+                    max={15}
+                    value={videoSceneCount}
+                    onChange={e => setVideoSceneCount(Math.max(2, Math.min(15, Number(e.target.value) || 2)))}
+                    className="w-16 px-2 py-1 rounded-lg text-xs text-center bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 font-bold"
+                  />
+                  <span className="text-[11px] text-slate-500">cảnh</span>
+                </div>
+              </div>
+            )}
+
+            {videoError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-600 dark:text-rose-400 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{videoError}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleGenerateVideoPrompt}
+              disabled={isGeneratingVideo}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isGeneratingVideo ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>AI đang phân cảnh & khóa nhân vật...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-rose-200" />
+                  <span>Tạo Prompt Video AI</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* CỘT PHẢI: KẾT QUẢ PROMPT VIDEO (CHỈNH SỬA TRỰC TIẾP TRƯỚC KHI COPY) */}
+          <div className="lg:col-span-7 space-y-4">
+            {videoPromptVi || videoPromptEn ? (
+              <div className="space-y-4">
+                {videoConcept && (
+                  <div className="p-4 bg-rose-50/70 dark:bg-rose-950/30 rounded-2xl border border-rose-200/80 dark:border-rose-800/60 space-y-1.5">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                      <Lock className="w-4 h-4 text-rose-600" />
+                      Hồ Sơ Nhân Vật Cố Định & Kịch Bản Phân Cảnh:
+                    </span>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                      {videoConcept}
+                    </p>
+                  </div>
+                )}
+
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      🇻🇳 Câu Lệnh Video Tiếng Việt (Sửa trực tiếp trước khi copy):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(videoPromptVi, 'video_vi')}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow transition cursor-pointer"
+                    >
+                      {copiedVideoVi ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedVideoVi ? 'Đã sao chép!' : 'Sao chép Prompt'}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={7}
+                    value={videoPromptVi}
+                    onChange={e => setVideoPromptVi(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-rose-500 resize-y"
+                  />
+                </div>
+
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-rose-200 dark:border-rose-800/60 shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      🇬🇧 Câu Lệnh Video Tiếng Anh (Khuyên dùng cho Google Flow / Veo / Sora / Kling):
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href="https://flow.google.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-xs hover:bg-rose-100 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Mở Google Flow</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(videoPromptEn, 'video_en')}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs shadow transition cursor-pointer"
+                      >
+                        {copiedVideoEn ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedVideoEn ? 'Đã sao chép!' : 'Sao chép Tiếng Anh'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 rounded-xl border border-rose-100 dark:border-rose-900/50">
+                    💡 <strong>Chú thích:</strong> Khi tạo video trên <strong>Google Flow (Veo)</strong>, hãy <strong>copy phần Tiếng Anh này</strong> (từng Scene 1, Scene 2... nếu chia nhiều cảnh) để AI hiểu chính xác góc máy và giữ nguyên nhân vật xuyên suốt.
+                  </p>
+                  <textarea
+                    rows={8}
+                    value={videoPromptEn}
+                    onChange={e => setVideoPromptEn(e.target.value)}
+                    className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-rose-500 resize-y"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white dark:bg-slate-800 p-8 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 text-center min-h-[380px] flex flex-col items-center justify-center">
+                <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-900/30 text-rose-600 flex items-center justify-center mb-3">
+                  <Film className="w-7 h-7" />
+                </div>
+                <h4 className="font-bold text-slate-700 dark:text-slate-200 text-sm">
+                  Chưa có Prompt Tạo Video nào
+                </h4>
+                <p className="text-xs text-slate-400 mt-1 max-w-sm leading-relaxed">
+                  Nhập nội dung bài học hoặc kịch bản ở cột bên trái, bật <strong>"Giữ nguyên nhân vật xuyên suốt các phân cảnh"</strong> rồi bấm <strong>"Tạo Prompt Video AI"</strong>.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
     </div>

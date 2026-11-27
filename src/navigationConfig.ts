@@ -14,6 +14,7 @@ import {
   Compass,
   Box,
   Play,
+  Film,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -24,8 +25,10 @@ export type TabId =
   | 'prompt_notebook'
   | 'prompt_poster'
   | 'prompt_math'
+  | 'prompt_video'
   | 'mindmap'
   | 'infographic'
+  | 'video_merge'
   | 'space_3d'
   | 'simulation'
   | 'guide';
@@ -68,19 +71,19 @@ export const CATEGORIES: CategoryConfig[] = [
     id: 'prompt',
     label: 'Trợ Lý Viết Prompt AI',
     shortLabel: 'Prompt AI',
-    sub: 'Viết prompt tạo ảnh khái niệm, video NotebookLM, poster & minh họa toán thực tế',
+    sub: 'Viết prompt ảnh khái niệm, video AI (Veo/Sora), NotebookLM, poster & toán thực tế',
     icon: Sparkles,
     colorName: 'indigo',
-    count: 4,
+    count: 5,
   },
   {
     id: 'visual',
-    label: 'Đồ Họa & Trực Quan',
-    shortLabel: 'Đồ Họa & Trực Quan',
-    sub: 'Sơ đồ tư duy Markmap & Infographic trực quan bài giảng',
+    label: 'Đồ Họa & Video',
+    shortLabel: 'Đồ Họa & Video',
+    sub: 'Sơ đồ tư duy Markmap, Infographic bài giảng & Nối Video Offline',
     icon: Palette,
     colorName: 'amber',
-    count: 2,
+    count: 3,
   },
   {
     id: 'space_3d',
@@ -104,10 +107,10 @@ export const CATEGORIES: CategoryConfig[] = [
     id: 'all',
     label: 'Tất Cả Công Cụ',
     shortLabel: 'Tất Cả',
-    sub: 'Xem toàn bộ 8 công cụ văn bản, prompt & trực quan',
+    sub: 'Xem toàn bộ 12 công cụ văn bản, prompt, đồ họa, video & 3D',
     icon: LayoutGrid,
     colorName: 'teal',
-    count: 8,
+    count: 12,
   },
 ];
 
@@ -181,6 +184,17 @@ export const TABS: TabConfig[] = [
     badgeVariant: 'ai',
     keywords: ['toán thực tế', 'bài toán thực tế', 'minh họa', 'ảnh toán', 'prompt', 'bóng nắng', 'hải đăng', 'parabol', 'hình không gian', 'đạo hàm', 'tích phân', 'lượng giác'],
   },
+  {
+    id: 'prompt_video',
+    label: 'Prompt Tạo Video AI',
+    shortLabel: 'Prompt Video AI',
+    sub: 'Viết prompt tạo video (Veo, Sora, Kling, Runway) từ nội dung bài học hoặc kịch bản cung cấp',
+    category: 'prompt',
+    icon: Film,
+    badge: 'Video AI',
+    badgeVariant: 'ai',
+    keywords: ['prompt video', 'tạo video', 'veo', 'sora', 'kling', 'runway', 'nội dung', 'kịch bản', 'clip'],
+  },
 
   // --- NHÓM 3: ĐỒ HỌA & TRỰC QUAN ---
   {
@@ -204,6 +218,17 @@ export const TABS: TabConfig[] = [
     badge: 'Đồ họa AI',
     badgeVariant: 'creative',
     keywords: ['infographic', 'đồ họa', 'trực quan', 'sơ đồ', 'biểu đồ', 'tóm tắt', 'bảng biểu', 'quy trình'],
+  },
+  {
+    id: 'video_merge',
+    label: 'Nối 2 hoặc Nhiều Video',
+    shortLabel: 'Nối Video',
+    sub: 'Ghép nối nhiều video MP4/WebM trực tiếp trên trình duyệt, giữ nguyên âm thanh',
+    category: 'visual',
+    icon: Film,
+    badge: 'Offline',
+    badgeVariant: 'offline',
+    keywords: ['video', 'nối video', 'ghép video', 'mp4', 'webm', 'cắt ghép', 'chuyển cảnh', 'offline'],
   },
 
   // --- NHÓM 4: KHÔNG GIAN 3D & MÔ PHỎNG AI ---

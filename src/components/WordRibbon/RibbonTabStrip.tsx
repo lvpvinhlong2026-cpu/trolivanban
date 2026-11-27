@@ -20,7 +20,7 @@ export interface RibbonTabStripProps {
 const RIBBON_TABS: { id: RibbonCategoryId; label: string }[] = [
   { id: 'docs', label: 'Văn Bản & PDF' },
   { id: 'prompt', label: 'Prompt AI' },
-  { id: 'visual', label: 'Đồ Họa & Trực Quan' },
+  { id: 'visual', label: 'Đồ Họa & Video' },
   { id: 'space_3d', label: 'Không Gian 3D & Oxyz' },
   { id: 'help', label: 'Hướng Dẫn' },
 ];

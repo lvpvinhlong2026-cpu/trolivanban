@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { callGeminiWithFiles } from '../utils/gemini';
 import {
   Upload,
   FileText,
@@ -574,48 +575,11 @@ Chỉ trả về DUY NHẤT một chuỗi JSON hợp lệ bọc trong khối \`\
         setStatusMessage('AI đang quét và bóc tách nội dung từ file...');
         if (apiKey && apiKey.trim()) {
           const mimeType = selectedFile.type || (selectedFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-          let lastErr: any = null;
-
-          for (let i = 0; i < candidateModels.length; i++) {
-            const currentModel = candidateModels[i];
-            try {
-              if (i > 0) {
-                setStatusMessage(`Đang chuyển sang mô hình dự phòng ${currentModel}...`);
-              }
-              const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey.trim()}`;
-              const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{
-                    parts: [
-                      { text: systemPrompt + (normalizedTextInput.trim() ? `\n\nGhi chú thêm từ người dùng:\n${normalizedTextInput}` : '') },
-                      { inlineData: { mimeType, data: fileBase64 } }
-                    ]
-                  }],
-                  generationConfig: { temperature: 0.2 }
-                })
-              });
-
-              if (!response.ok) {
-                const errJson = await response.json().catch(() => ({}));
-                throw new Error(errJson.error?.message || `Lỗi API: HTTP ${response.status}`);
-              }
-              const data = await response.json();
-              rawResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-              if (rawResponse) break;
-            } catch (err: any) {
-              lastErr = err;
-              if (i < candidateModels.length - 1) {
-                await new Promise(r => setTimeout(r, 600));
-                continue;
-              }
-            }
-          }
-
-          if (!rawResponse && lastErr) {
-            throw new Error(lastErr.message || 'Lỗi khi gọi API AI.');
-          }
+          rawResponse = await callGeminiWithFiles(
+            systemPrompt + (normalizedTextInput.trim() ? `\n\nGhi chú thêm từ người dùng:\n${normalizedTextInput}` : ''),
+            [{ base64: fileBase64, mimeType }],
+            { model, apiKey, temperature: 0.2 }
+          );
         } else {
           // Gọi qua proxy máy chủ
           const mimeType = selectedFile.type || (selectedFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
