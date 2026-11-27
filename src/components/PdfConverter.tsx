@@ -134,6 +134,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pageCanvasesRef = useRef<HTMLCanvasElement[]>([]);
+  const [pageCanvases, setPageCanvases] = useState<HTMLCanvasElement[]>([]);
   const extractedImagesRef = useRef<ExtractedPdfImage[]>([]);
   const imageMapRef = useRef<Record<string, string>>({});
   const manualImageInputRef = useRef<HTMLInputElement>(null);
@@ -203,6 +204,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
       }
 
       pageCanvasesRef.current = canvases;
+      setPageCanvases(canvases);
       extractedImagesRef.current = embedded;
       setExtractedImages(embedded);
 
@@ -481,6 +483,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
     setCopiedImageId(null);
     setPendingClipImage(null);
     pageCanvasesRef.current = [];
+    setPageCanvases([]);
     extractedImagesRef.current = [];
     imageMapRef.current = {};
     if (fileInputRef.current) {
@@ -1203,7 +1206,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
             {/* Cột trái: Hiển thị & kéo chuột cắt trực tiếp từ trang gốc */}
             <SideBySidePageViewer
               files={files}
-              pageCanvases={pageCanvasesRef.current}
+              pageCanvases={pageCanvases.length > 0 ? pageCanvases : pageCanvasesRef.current}
               onQuickCrop={handleSideBySideQuickCrop}
               pendingClipImage={pendingClipImage}
             />

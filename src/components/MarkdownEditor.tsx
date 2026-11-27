@@ -31,60 +31,86 @@ function findInsertIndexForPreviewClick(
   target: HTMLElement,
   container: HTMLElement,
   sourceText: string
-): { index: number; label?: string; exactIndex?: number } {
-  // Walk up to find the exact clicked line/block element inside preview
-  let exactEl: HTMLElement | null = target;
-  while (exactEl && exactEl !== container) {
-    const tag = exactEl.tagName;
-    if (tag === 'P' || tag === 'LI' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'DIV') {
-      const raw = (exactEl.textContent || '').replace(/\s+/g, ' ').trim();
-      if (raw.length >= 1) break;
+): { index: number; label?: string } {
+  // Find the .block-math-container inside previewRef, then the direct block child
+  const mathRoot = (container.querySelector('.block-math-container') as HTMLElement) || container;
+  let blockEl: HTMLElement | null = target;
+  while (blockEl && blockEl.parentElement && blockEl.parentElement !== mathRoot && blockEl !== mathRoot) {
+    blockEl = blockEl.parentElement;
+  }
+  if (blockEl === mathRoot) blockEl = null;
+
+  // Walk backwards through siblings to find the nearest "Câu X" / "Bài X" block
+  let qNumMatch: RegExpMatchArray | null = null;
+  let probe: Element | null = blockEl;
+  while (probe) {
+    const txt = (probe.textContent || '').replace(/\s+/g, ' ').trim();
+    const m = txt.match(/^(Câu\s+\d+|Bài\s+\d+)\b/i);
+    if (m) {
+      qNumMatch = m;
+      break;
     }
-    exactEl = exactEl.parentElement;
+    probe = probe.previousElementSibling;
   }
 
-  // Find exact line match in sourceText
-  let exactIndex: number | undefined;
-  const exactText = (exactEl?.textContent || '').replace(/\s+/g, ' ').trim();
-  if (exactText) {
-    const words = exactText.split(' ').filter((w) => w.length >= 1 && !/[\\${}^_]/.test(w));
-    const snippet = words.slice(0, 4).join(' ');
-    if (snippet.length >= 1) {
-      const pos = sourceText.indexOf(snippet);
+  // Determine search range in sourceText (scoped to that Câu X if found)
+  let rangeStart = 0;
+  let rangeEnd = sourceText.length;
+  let qLabel = '';
+
+  if (qNumMatch) {
+    qLabel = qNumMatch[1];
+    const qRegex = new RegExp(`(^|\\n)(?:\\*\\*|#+\\s*)?${qLabel.replace(/\s+/g, '\\s+')}\\b`, 'i');
+    const m = sourceText.match(qRegex);
+    if (m && m.index !== undefined) {
+      rangeStart = m.index + m[0].length;
+      const rest = sourceText.slice(rangeStart);
+      const nextQ = rest.match(/\n\s*(?:\*\*|#+\s*)?(?:Câu|Bài)\s+\d+\b/i);
+      rangeEnd = nextQ && nextQ.index !== undefined ? rangeStart + nextQ.index : sourceText.length;
+    }
+  }
+
+  const scopedText = sourceText.slice(rangeStart, rangeEnd);
+  const clickedText = (blockEl?.textContent || '').replace(/\s+/g, ' ').trim();
+
+  if (clickedText) {
+    // Match option prefix (A., B., C., D., Lời giải:) or plain words inside scopedText
+    const optMatch = clickedText.match(/^([A-D]\.|Lời giải:)/i);
+    if (optMatch) {
+      const optRegex = new RegExp(`(^|\\n)\\s*(?:\\*\\*)?${optMatch[1].replace('.', '\\.')}`, 'i');
+      const om = scopedText.match(optRegex);
+      if (om && om.index !== undefined) {
+        const absPos = rangeStart + om.index + om[0].length;
+        const lineEnd = sourceText.indexOf('\n', absPos);
+        return {
+          index: lineEnd >= 0 ? lineEnd : rangeEnd,
+          label: qLabel ? `${qLabel} (${optMatch[1]})` : optMatch[1],
+        };
+      }
+    }
+
+    // Try matching clean non-math words from the clicked block
+    const cleanWords = clickedText
+      .split(' ')
+      .filter((w) => w.length >= 2 && !/[\\${}^_=+\-*/()[\]]/.test(w));
+    const snippet = cleanWords.slice(0, 4).join(' ');
+    if (snippet.length >= 4) {
+      const pos = scopedText.indexOf(snippet);
       if (pos >= 0) {
-        const lineEnd = sourceText.indexOf('\n', pos);
-        exactIndex = lineEnd >= 0 ? lineEnd : sourceText.length;
+        const lineEnd = sourceText.indexOf('\n', rangeStart + pos);
+        return {
+          index: lineEnd >= 0 ? lineEnd : rangeEnd,
+          label: qLabel ? `trong ${qLabel}` : 'vị trí vừa bấm',
+        };
       }
     }
   }
 
-  // Also check if inside a "Câu X" / "Bài X" block
-  let qEl: HTMLElement | null = exactEl;
-  while (qEl && qEl !== container) {
-    const raw = (qEl.textContent || '').replace(/\s+/g, ' ').trim();
-    if (/^(Câu\s+\d+|Bài\s+\d+)\b/i.test(raw)) break;
-    qEl = qEl.parentElement;
+  if (qLabel) {
+    return { index: rangeEnd, label: `cuối ${qLabel}` };
   }
 
-  const qText = (qEl?.textContent || '').replace(/\s+/g, ' ').trim();
-  const qMatch = qText.match(/^(Câu\s+\d+|Bài\s+\d+)\b/i);
-  if (qMatch) {
-    const qRegex = new RegExp(`(^|\\n)(?:\\*\\*)?${qMatch[1].replace(/\s+/g, '\\s+')}\\b`, 'i');
-    const m = sourceText.match(qRegex);
-    if (m && m.index !== undefined) {
-      const afterStart = m.index + m[0].length;
-      const rest = sourceText.slice(afterStart);
-      const nextQ = rest.match(/\n\s*(?:\*\*)?(?:Câu|Bài)\s+\d+\b/i);
-      const insertPos = nextQ && nextQ.index !== undefined ? afterStart + nextQ.index : sourceText.length;
-      return {
-        index: exactIndex ?? insertPos,
-        label: exactIndex !== undefined ? 'ngay vị trí vừa bấm' : `cuối ${qMatch[1]}`,
-        exactIndex: insertPos,
-      };
-    }
-  }
-
-  return { index: exactIndex ?? sourceText.length, label: exactIndex !== undefined ? 'ngay vị trí vừa bấm' : 'cuối bài' };
+  return { index: sourceText.length, label: 'cuối bài' };
 }
 
 export default function MarkdownEditor({
@@ -110,6 +136,64 @@ export default function MarkdownEditor({
     window.addEventListener('click', closeMenu);
     return () => window.removeEventListener('click', closeMenu);
   }, []);
+
+  // Global Ctrl+V listener so pasting works in Xem trước mode without needing textarea focus
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      if (activeTag === 'input' || (activeTag === 'textarea' && document.activeElement !== textareaRef.current)) {
+        return;
+      }
+      const activeIdx = isPreview
+        ? (selectedPreviewPos?.index ?? text.length)
+        : (textareaRef.current?.selectionStart ?? cursorPosRef.current);
+
+      if (pendingClipImage) {
+        e.preventDefault();
+        const tag = `![${pendingClipImage.label}](${pendingClipImage.id})`;
+        const pos = activeIdx >= 0 && activeIdx <= text.length ? activeIdx : text.length;
+        const before = text.slice(0, pos).replace(/\s+$/, '');
+        const after = text.slice(pos).replace(/^\s+/, '');
+        const nextText = before
+          ? (after ? `${before}\n\n${tag}\n\n${after}` : `${before}\n\n${tag}\n`)
+          : (after ? `${tag}\n\n${after}` : tag);
+        setText(nextText);
+        setContextMenu(null);
+        onClearPendingClip?.();
+        return;
+      }
+
+      const items = e.clipboardData?.items;
+      if (items && onRegisterClipboardImage) {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith('image/')) {
+            const file = items[i].getAsFile();
+            if (file) {
+              e.preventDefault();
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string') {
+                  const reg = onRegisterClipboardImage(reader.result);
+                  const tag = `![${reg.label}](${reg.id})`;
+                  const pos = activeIdx >= 0 && activeIdx <= text.length ? activeIdx : text.length;
+                  const before = text.slice(0, pos).replace(/\s+$/, '');
+                  const after = text.slice(pos).replace(/^\s+/, '');
+                  const nextText = before
+                    ? (after ? `${before}\n\n${tag}\n\n${after}` : `${before}\n\n${tag}\n`)
+                    : (after ? `${tag}\n\n${after}` : tag);
+                  setText(nextText);
+                }
+              };
+              reader.readAsDataURL(file);
+              return;
+            }
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [isPreview, selectedPreviewPos, text, pendingClipImage, onClearPendingClip, onRegisterClipboardImage, setText]);
 
   const insertTagAt = (id: string, label: string, insertIndex: number | null) => {
     const tag = `![${label}](${id})`;
@@ -218,8 +302,33 @@ export default function MarkdownEditor({
 
   const handlePreviewClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!previewRef.current) return;
+    const targetEl = e.target as HTMLElement;
+
+    // 1-click paste or replace when pendingClipImage is active
+    if (pendingClipImage) {
+      // If user clicked directly on an existing <img>, replace that image tag in text
+      const imgEl = targetEl.closest('img');
+      if (imgEl) {
+        const alt = imgEl.getAttribute('alt') || '';
+        const newTag = `![${pendingClipImage.label}](${pendingClipImage.id})`;
+        if (alt) {
+          const escapedAlt = alt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const imgRegex = new RegExp(`!\\[${escapedAlt}\\]\\([^)]+\\)`);
+          if (imgRegex.test(text)) {
+            setText(text.replace(imgRegex, newTag));
+            onClearPendingClip?.();
+            return;
+          }
+        }
+      }
+
+      const { index } = findInsertIndexForPreviewClick(targetEl, previewRef.current, text);
+      insertImageAt(index);
+      return;
+    }
+
     const { index, label } = findInsertIndexForPreviewClick(
-      e.target as HTMLElement,
+      targetEl,
       previewRef.current,
       text
     );
@@ -247,7 +356,6 @@ export default function MarkdownEditor({
     <div
       className="flex flex-col w-full h-full relative outline-none"
       tabIndex={0}
-      onPaste={handleContainerPaste}
     >
       <div className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
         <button
@@ -283,7 +391,7 @@ export default function MarkdownEditor({
             />
             <div className="min-w-0">
               <div className="font-bold text-teal-800 dark:text-teal-200 truncate">
-                Đã cắt {pendingClipImage.id} — Chuột phải vào vị trí bên dưới để Dán
+                Đã cắt {pendingClipImage.id} — Bấm trực tiếp vào câu/hình bên dưới để DÁN NGAY (hoặc Ctrl+V)
               </div>
             </div>
           </div>
@@ -322,7 +430,11 @@ export default function MarkdownEditor({
             ref={previewRef}
             onClick={handlePreviewClick}
             onContextMenu={handlePreviewContextMenu}
-            className={`p-5 min-h-full ${pendingClipImage ? 'cursor-context-menu' : ''}`}
+            className={`p-5 min-h-full ${
+              pendingClipImage
+                ? 'cursor-pointer [&_.block-math-container>p]:rounded-lg [&_.block-math-container>p]:transition [&_.block-math-container>p:hover]:bg-teal-50/80 dark:[&_.block-math-container>p:hover]:bg-teal-950/40 [&_.block-math-container>p:hover]:ring-2 [&_.block-math-container>p:hover]:ring-teal-500 [&_img:hover]:ring-2 [&_img:hover]:ring-teal-500'
+                : ''
+            }`}
           >
             <MathJaxRenderer
               content={text}
@@ -344,12 +456,6 @@ export default function MarkdownEditor({
             }}
             onSelect={(e) => {
               cursorPosRef.current = e.currentTarget.selectionStart ?? text.length;
-            }}
-            onPaste={(e) => {
-              if (pendingClipImage) {
-                e.preventDefault();
-                insertImageAt(e.currentTarget.selectionStart ?? cursorPosRef.current);
-              }
             }}
             onContextMenu={handleTextareaContextMenu}
             className="w-full h-full p-5 bg-transparent text-slate-700 dark:text-slate-300 outline-none resize-none font-mono text-sm leading-relaxed"

@@ -105,7 +105,7 @@ export default function SideBySidePageViewer({ files, pageCanvases, onQuickCrop,
 
     if (sw < 10 || sh < 10) return;
 
-    const croppedDataUrl = cropCanvasRegion(canvas, sx, sy, sw, sh, true);
+    const croppedDataUrl = cropCanvasRegion(canvas, sx, sy, sw, sh, false);
     if (croppedDataUrl) {
       onQuickCrop(croppedDataUrl, pageIndex + 1);
       setLastCroppedPage(pageIndex + 1);
