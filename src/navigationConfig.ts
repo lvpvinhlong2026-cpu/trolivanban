@@ -15,6 +15,7 @@ import {
   Box,
   Play,
   Film,
+  Volume2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -29,6 +30,7 @@ export type TabId =
   | 'mindmap'
   | 'infographic'
   | 'video_merge'
+  | 'tts'
   | 'space_3d'
   | 'simulation'
   | 'guide';
@@ -229,6 +231,17 @@ export const TABS: TabConfig[] = [
     badge: 'Offline',
     badgeVariant: 'offline',
     keywords: ['video', 'nối video', 'ghép video', 'mp4', 'webm', 'cắt ghép', 'chuyển cảnh', 'offline'],
+  },
+  {
+    id: 'tts',
+    label: 'Chuyển văn bản thành giọng nói',
+    shortLabel: 'Giọng nói TTS',
+    sub: 'Đọc văn bản tiếng Việt miễn phí trên trình duyệt hoặc tạo file âm thanh AI (.wav)',
+    category: 'visual',
+    icon: Volume2,
+    badge: 'TTS AI',
+    badgeVariant: 'ai',
+    keywords: ['tts', 'giọng nói', 'đọc văn bản', 'text to speech', 'tiếng việt', 'âm thanh', 'mp3', 'wav'],
   },
 
   // --- NHÓM 4: KHÔNG GIAN 3D & MÔ PHỎNG AI ---

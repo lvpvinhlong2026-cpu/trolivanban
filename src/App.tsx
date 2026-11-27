@@ -41,6 +41,7 @@ const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'
 const Geogebra3DTool = lazy(() => import('./components/Geogebra3DTool'));
 const SimulationGenerator = lazy(() => import('./components/SimulationGenerator'));
 const VideoMergerTool = lazy(() => import('./components/VideoMergerTool'));
+const TextToSpeechTool = lazy(() => import('./components/TextToSpeechTool'));
 const UserGuide = lazy(() => import('./components/UserGuide'));
 
 function getCategoryFromTab(tab: TabId): RibbonCategoryId {
@@ -57,6 +58,7 @@ function getCategoryFromTab(tab: TabId): RibbonCategoryId {
     case 'mindmap':
     case 'infographic':
     case 'video_merge':
+    case 'tts':
       return 'visual';
     case 'space_3d':
     case 'simulation':
@@ -542,6 +544,13 @@ export default function App() {
               {visitedTabs.has('video_merge') && (
                 <div className={activeTab === 'video_merge' ? 'block animate-fade-in' : 'hidden'}>
                   <VideoMergerTool />
+                </div>
+              )}
+
+              {/* 7C. CHUYỂN VĂN BẢN THÀNH GIỌNG NÓI (TTS) */}
+              {visitedTabs.has('tts') && (
+                <div className={activeTab === 'tts' ? 'block animate-fade-in' : 'hidden'}>
+                  <TextToSpeechTool apiKey={appData.apiKey} />
                 </div>
               )}
 

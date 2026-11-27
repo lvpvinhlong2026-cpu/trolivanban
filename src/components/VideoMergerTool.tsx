@@ -13,7 +13,9 @@ import {
   Scissors,
   Sliders,
   XCircle,
-  Sparkles
+  Sparkles,
+  GripVertical,
+  ArrowUpDown
 } from 'lucide-react';
 
 interface VideoItem {
@@ -84,6 +86,8 @@ export default function VideoMergerTool() {
   const [mergedUrl, setMergedUrl] = useState<string | null>(null);
   const [mergedExt, setMergedExt] = useState('webm');
   const [mergedSizeMB, setMergedSizeMB] = useState('');
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cancelFlagRef = useRef(false);
@@ -137,6 +141,21 @@ export default function VideoMergerTool() {
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+  };
+
+  const moveVideoTo = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= videos.length) return;
+    setVideos(prev => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const reverseVideos = () => {
+    if (videos.length < 2 || isMerging) return;
+    setVideos(prev => [...prev].reverse());
   };
 
   const removeVideo = (id: string) => {
@@ -443,29 +462,81 @@ export default function VideoMergerTool() {
           {/* Danh sách video đã chọn */}
           {videos.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
-                <span>Thứ tự nối ({videos.length} video)</span>
-                <span className="text-teal-600 dark:text-teal-400">
-                  Tổng thời lượng: {formatDuration(totalSec)}
-                </span>
+              <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 gap-2 flex-wrap">
+                <span>Thứ tự nối ({videos.length} video) — Kéo thả để đổi</span>
+                <div className="flex items-center gap-2">
+                  {videos.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={reverseVideos}
+                      disabled={isMerging}
+                      title="Đảo ngược thứ tự trước sau của các video"
+                      className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer disabled:opacity-40"
+                    >
+                      <ArrowUpDown className="w-3 h-3" />
+                      Đảo ngược
+                    </button>
+                  )}
+                  <span className="text-teal-600 dark:text-teal-400">
+                    Tổng: {formatDuration(totalSec)}
+                  </span>
+                </div>
               </div>
 
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                 {videos.map((v, idx) => (
                   <div
                     key={v.id}
-                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                    draggable={!isMerging}
+                    onDragStart={() => setDragIndex(idx)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverIndex !== idx) setDragOverIndex(idx);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverIndex === idx) setDragOverIndex(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragIndex !== null && dragIndex !== idx) {
+                        moveVideoTo(dragIndex, idx);
+                      }
+                      setDragIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition ${
+                      dragOverIndex === idx && dragIndex !== idx
+                        ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/40 ring-2 ring-teal-400/50'
+                        : dragIndex === idx
+                        ? 'opacity-50 bg-slate-100 dark:bg-slate-800 border-teal-400'
+                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                    } ${!isMerging ? 'cursor-grab active:cursor-grabbing' : ''}`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <select
+                          value={idx}
+                          disabled={isMerging}
+                          onChange={(e) => moveVideoTo(idx, Number(e.target.value))}
+                          title="Chọn vị trí thứ tự cho video này"
+                          className="px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold cursor-pointer outline-none shrink-0"
+                        >
+                          {videos.map((_, optIdx) => (
+                            <option key={optIdx} value={optIdx} className="bg-white text-slate-800">
+                              #{optIdx + 1}
+                            </option>
+                          ))}
+                        </select>
                         <span className="font-bold text-xs truncate text-slate-800 dark:text-slate-100">
                           {v.name}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-1 pl-7">
+                      <div className="text-[10px] text-slate-400 mt-1 pl-12">
                         {formatDuration(v.duration)} • {v.width}×{v.height} • {v.sizeMB} MB
                       </div>
                     </div>

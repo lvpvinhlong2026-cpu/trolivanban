@@ -708,6 +708,206 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
     }
   });
 
+  // Vietnamese Text-to-Speech proxy: Edge Neural TTS (Hoài My / Nam Minh) with Google TTS fallback
+  app.post("/api/tts-vi", async (req, res) => {
+    try {
+      const { text = "", speed = 1, voice = "vi-VN-HoaiMyNeural", pitch = 0 } = req.body || {};
+      const cleaned = String(text).replace(/\s+/g, " ").trim();
+      if (!cleaned) {
+        return res.status(400).json({ error: "Vui lòng nhập văn bản tiếng Việt." });
+      }
+
+      const synthesizeWithEdgeNeural = async (inputText: string, voiceName: string, rateVal: number, pitchPct: number): Promise<Buffer> => {
+        const { default: WebSocket } = await import("ws");
+        const crypto = await import("crypto");
+
+        const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+        const connId = crypto.randomUUID().replace(/-/g, "");
+        const unixSec = Math.floor(Date.now() / 1000);
+        let ticksSec = BigInt(unixSec) + 11644473600n;
+        ticksSec = ticksSec - (ticksSec % 300n);
+        const ticksStr = (ticksSec * 10000000n).toString();
+        const secMsGec = crypto
+          .createHash("sha256")
+          .update(`${ticksStr}${TRUSTED_CLIENT_TOKEN}`, "ascii")
+          .digest("hex")
+          .toUpperCase();
+
+        const wsUrl = `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC=${secMsGec}&Sec-MS-GEC-Version=1-143.0.3650.75&ConnectionId=${connId}`;
+
+        const escaped = inputText
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+        const ratePct = Math.round((Number(rateVal) - 1) * 100);
+        const rateStr = `${ratePct >= 0 ? "+" : ""}${ratePct}%`;
+        const pitchStr = `${pitchPct >= 0 ? "+" : ""}${Math.round(pitchPct)}Hz`;
+        const reqId = crypto.randomUUID().replace(/-/g, "");
+        const timestamp = new Date().toISOString();
+
+        return new Promise<Buffer>((resolve, reject) => {
+          const audioChunks: Buffer[] = [];
+          let settled = false;
+          const timeout = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              try { ws.close(); } catch {}
+              reject(new Error("Edge TTS timeout"));
+            }
+          }, 20000);
+
+          const ws = new WebSocket(wsUrl, {
+            headers: {
+              Pragma: "no-cache",
+              "Cache-Control": "no-cache",
+              Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
+            },
+          });
+
+          ws.on("open", () => {
+            const configMsg =
+              `X-Timestamp:${timestamp}\r\n` +
+              `Content-Type:application/json; charset=utf-8\r\n` +
+              `Path:speech.config\r\n\r\n` +
+              JSON.stringify({
+                context: {
+                  synthesis: {
+                    audio: {
+                      metadataoptions: { sentenceBoundaryEnabled: "false", wordBoundaryEnabled: "false" },
+                      outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+                    },
+                  },
+                },
+              });
+            ws.send(configMsg);
+
+            const ssml =
+              `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='vi-VN'>` +
+              `<voice name='${voiceName}'>` +
+              `<prosody pitch='${pitchStr}' rate='${rateStr}' volume='+0%'>${escaped}</prosody>` +
+              `</voice></speak>`;
+
+            const ssmlMsg =
+              `X-RequestId:${reqId}\r\n` +
+              `Content-Type:application/ssml+xml\r\n` +
+              `X-Timestamp:${timestamp}\r\n` +
+              `Path:ssml\r\n\r\n` +
+              ssml;
+            ws.send(ssmlMsg);
+          });
+
+          ws.on("message", (data: Buffer, isBinary: boolean) => {
+            if (isBinary) {
+              const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+              if (buf.length > 2) {
+                const headerLen = buf.readUInt16BE(0);
+                if (buf.length > headerLen + 2) {
+                  audioChunks.push(buf.subarray(headerLen + 2));
+                }
+              }
+            } else {
+              const str = data.toString("utf8");
+              if (str.includes("Path:turn.end")) {
+                clearTimeout(timeout);
+                if (!settled) {
+                  settled = true;
+                  ws.close();
+                  if (audioChunks.length > 0) resolve(Buffer.concat(audioChunks));
+                  else reject(new Error("Edge TTS returned empty audio"));
+                }
+              }
+            }
+          });
+
+          ws.on("error", (err) => {
+            clearTimeout(timeout);
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+          });
+
+          ws.on("close", () => {
+            clearTimeout(timeout);
+            if (!settled) {
+              settled = true;
+              if (audioChunks.length > 0) resolve(Buffer.concat(audioChunks));
+              else reject(new Error("Edge TTS closed without audio"));
+            }
+          });
+        });
+      };
+
+      // Try expressive Neural voice first (unless user explicitly chose google-vi)
+      let usedFallback = false;
+      if (voice !== "google-vi") {
+        try {
+          const neuralBuf = await synthesizeWithEdgeNeural(cleaned, voice, Number(speed) || 1, Number(pitch) || 0);
+          res.setHeader("Content-Type", "audio/mpeg");
+          res.setHeader("Content-Length", neuralBuf.length);
+          res.setHeader("X-Tts-Engine", "edge-neural");
+          return res.send(neuralBuf);
+        } catch (edgeErr) {
+          usedFallback = true;
+          console.warn("Edge Neural TTS fallback to Google TTS:", edgeErr);
+        }
+      }
+
+      // Fallback: Google Translate TTS (chunked <= 180 chars)
+      const sentences = cleaned.split(/(?<=[.!?;:\n])\s+/);
+      const chunks: string[] = [];
+      let current = "";
+      for (const s of sentences) {
+        if ((current + " " + s).trim().length <= 180) {
+          current = (current + " " + s).trim();
+        } else {
+          if (current) chunks.push(current);
+          if (s.length <= 180) {
+            current = s;
+          } else {
+            let sub = "";
+            for (const w of s.split(" ")) {
+              if ((sub + " " + w).trim().length <= 180) {
+                sub = (sub + " " + w).trim();
+              } else {
+                if (sub) chunks.push(sub);
+                sub = w;
+              }
+            }
+            current = sub;
+          }
+        }
+      }
+      if (current) chunks.push(current);
+
+      const ttsSpeed = Number(speed) < 0.85 ? 0.24 : 1;
+      const buffers: Buffer[] = [];
+      for (const chunk of chunks) {
+        const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=vi&client=tw-ob&ttsspeed=${ttsSpeed}`;
+        const r = await fetch(url, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          },
+        });
+        if (!r.ok) {
+          throw new Error(`Không thể tải âm thanh TTS (HTTP ${r.status}).`);
+        }
+        const ab = await r.arrayBuffer();
+        buffers.push(Buffer.from(ab));
+      }
+
+      const merged = Buffer.concat(buffers);
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Length", merged.length);
+      res.setHeader("X-Tts-Engine", usedFallback ? "google-fallback" : "google");
+      return res.send(merged);
+    } catch (error: any) {
+      console.error("TTS VI Error:", error);
+      return res.status(500).json({ error: error?.message || "Lỗi tạo giọng nói tiếng Việt." });
+    }
+  });
+
   // Khi được đóng gói bằng pkg, __dirname sẽ trỏ tới thư mục ảo chứa snapshot
   const isPkg = typeof process !== 'undefined' && 'pkg' in process;
   if (isPkg) {

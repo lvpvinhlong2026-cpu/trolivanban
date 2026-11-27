@@ -36,6 +36,7 @@ import {
   FileCheck,
   Palette,
   BookOpen,
+  Volume2,
 } from 'lucide-react';
 import { TabId } from '../../navigationConfig';
 import { RibbonCategoryId } from './RibbonTabStrip';
@@ -565,6 +566,17 @@ export default function RibbonCommandPanel({
                 <Film size={20} className={`mb-1 ${activeTab === 'video_merge' ? 'text-[#0F6CBD]' : 'text-teal-600'}`} />
                 <span className="text-[11px] leading-tight">Nối Video</span>
                 <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Ghép 2+ video</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('tts')}
+                className={largeBtnClass(activeTab === 'tts')}
+                title="Chuyển văn bản tiếng Việt thành giọng nói"
+              >
+                <Volume2 size={20} className={`mb-1 ${activeTab === 'tts' ? 'text-[#0F6CBD]' : 'text-indigo-600'}`} />
+                <span className="text-[11px] leading-tight">Giọng nói TTS</span>
+                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Đọc Tiếng Việt</span>
               </button>
             </div>
             <div className="text-[11px] font-normal text-[#605E5C] dark:text-slate-400 text-center pb-0.5 mt-auto">
