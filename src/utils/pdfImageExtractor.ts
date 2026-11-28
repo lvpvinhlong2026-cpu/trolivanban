@@ -556,7 +556,8 @@ export function cropImageFromCanvas(
 export function processExtractedImagesFromText(
   markdownText: string,
   pageCanvases: HTMLCanvasElement[] = [],
-  embeddedImages: ExtractedPdfImage[] = []
+  embeddedImages: ExtractedPdfImage[] = [],
+  forcedPageNumber?: number
 ): {
   processedText: string;
   imageMap: Record<string, string>;
@@ -583,22 +584,16 @@ export function processExtractedImagesFromText(
   // 2. ![Hình 1](crop: page 1, [150, 220, 430, 780])
   // 3. ![Hình 1](crop:[150, 220, 430, 780])
   // 4. crop:1,150,220,430,780
-  const cropRegex = /!\[(.*?)\]\(\s*crop:\s*(?:(?:page\s*)?(\d+)\s*,)?\s*\[?(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\]?\s*\)|crop:\s*(?:(?:page\s*)?(\d+)\s*,)?\s*\[?(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\]?/gi;
+  const cropRegex = /(?:!\[(.*?)\]\(\s*)?crop:\s*(?:(?:page\s*)?(\d+)\s*,)?\s*\[?\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]?\s*\)?/gi;
 
   const processedText = markdownText.replace(
     cropRegex,
-    (match, alt, p1, y1, x1, y2, x2, p2, y3, x3, y4, x4) => {
-      const pageStr = p1 || p2 || '1';
-      const yminStr = y1 || y3;
-      const xminStr = x1 || x3;
-      const ymaxStr = y2 || y4;
-      const xmaxStr = x2 || x4;
-
-      const pageNum = parseInt(pageStr, 10) || 1;
-      const ymin = Math.min(parseInt(yminStr, 10) || 0, 1000);
-      const xmin = Math.min(parseInt(xminStr, 10) || 0, 1000);
-      const ymax = Math.min(parseInt(ymaxStr, 10) || 1000, 1000);
-      const xmax = Math.min(parseInt(xmaxStr, 10) || 1000, 1000);
+    (match, alt, p1, y1, x1, y2, x2) => {
+      const pageNum = forcedPageNumber || parseInt(p1 || '1', 10) || 1;
+      const ymin = Math.min(parseInt(y1, 10) || 0, 1000);
+      const xmin = Math.min(parseInt(x1, 10) || 0, 1000);
+      const ymax = Math.min(parseInt(y2, 10) || 1000, 1000);
+      const xmax = Math.min(parseInt(x2, 10) || 1000, 1000);
 
       const canvas = pageCanvases[pageNum - 1] || pageCanvases[0];
       if (canvas) {
@@ -606,7 +601,7 @@ export function processExtractedImagesFromText(
         if (croppedDataUrl) {
           count++;
           const imgId = `image_${count}`;
-          const label = alt && alt.trim() ? alt.trim() : `Hình ${count}`;
+          const label = `Hình ${count}`;
 
           extractedImages.push({
             id: imgId,
@@ -635,7 +630,7 @@ export function processExtractedImagesFromText(
       // Fallback
       count++;
       const imgId = `image_${count}`;
-      return `\n\n![${alt && alt.trim() ? alt.trim() : 'Hình ' + count}](${imgId})\n\n`;
+      return `\n\n![Hình ${count}](${imgId})\n\n`;
     }
   );
 

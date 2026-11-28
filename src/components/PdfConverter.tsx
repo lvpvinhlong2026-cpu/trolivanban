@@ -51,6 +51,7 @@ VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
   + X là số thứ tự tăng dần (1, 2, 3...).
   + page là số thứ tự trang/ảnh (bắt đầu từ 1).
   + ymin, xmin, ymax, xmax là tọa độ chuẩn hóa trong khoảng 0 đến 1000 (trên, trái, dưới, phải).
+  + LƯU Ý: Đối với bảng số liệu thống kê thông thường (bảng tần số, bảng giá trị chữ/số đơn giản), hãy chuyển thành bảng Markdown | ... |; CHỈ dùng thẻ crop cho hình vẽ, đồ thị, bảng biến thiên/bảng xét dấu.
   + QUAN TRỌNG VỀ ĐỘ CHÍNH XÁC & PHÂN BIỆT HÌNH CHUNG / HÌNH RIÊNG:
     * Khoanh SÁT MÉP đúng vùng hình vẽ/đồ thị/bảng biến thiên (chỉ vừa đủ chứa nhãn trục Ox, Oy, tên điểm A, B, C, số liệu trên hình). TUYỆT ĐỐI KHÔNG bao gồm chữ đề bài, đáp án A/B/C/D, số câu hỏi xung quanh.
     * HÌNH RIÊNG: Mỗi câu hỏi có hình/đồ thị/bảng biến thiên riêng thì xuất 1 thẻ crop riêng ngay dưới câu đó; KHÔNG gộp hình của 2 câu khác nhau vào 1 thẻ.
@@ -832,14 +833,8 @@ export default function PdfConverter({ apiKey, model }: Props) {
 
         const batches = await buildPdfAndImageBatches(files, 1);
         const batchResults: string[] = [];
-
-        // Chuẩn hóa số trang trong thẻ crop:... về đúng số trang thực tế của lô hiện tại
-        const normalizeBatchCropPages = (raw: string, actualPage: number) => {
-          return raw.replace(
-            /crop:\s*(?:(?:page\s*)?\d+\s*,)?\s*(\[?\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\]?)/gi,
-            `crop:${actualPage},$1`
-          );
-        };
+        let runningImages: ExtractedPdfImage[] = [];
+        let runningImageMap: Record<string, string> = {};
 
         // Chỉ nén sang ảnh JPEG nếu 1 trang PDF tách ra quá nặng (> 3.5MB), còn lại giữ nguyên PDF gốc để AI đọc vector & cắt hình chính xác nhất
         const optimizeBatchFiles = (batch: OcrBatch) => {
@@ -931,18 +926,33 @@ export default function PdfConverter({ apiKey, model }: Props) {
             if (!batchRes.text || !batchRes.text.trim()) break;
             acc += '\n' + batchRes.text;
           }
-          const normalizedAcc =
-            batch.startPage === batch.endPage
-              ? normalizeBatchCropPages(acc.trim(), batch.startPage)
-              : acc.trim();
-          batchResults.push(normalizedAcc);
+
+          // Cắt ảnh ngay cho đúng trang vừa OCR xong, đánh số tuần tự 1, 2, 3, 4...
+          const croppedPage = processExtractedImagesFromText(
+            acc.trim(),
+            currentCanvases,
+            runningImages,
+            batch.startPage === batch.endPage ? batch.startPage : undefined
+          );
+          runningImages = croppedPage.extractedImages;
+          runningImageMap = { ...runningImageMap, ...croppedPage.imageMap };
+          batchResults.push(croppedPage.processedText.trim());
 
           if (bi < batches.length - 1) {
             await new Promise(r => setTimeout(r, 350));
           }
         }
 
-        extractedText = batchResults.filter(Boolean).join('\n\n');
+        const finalText = batchResults.filter(Boolean).join('\n\n');
+        imageMapRef.current = runningImageMap;
+        extractedImagesRef.current = runningImages;
+        setResultText(finalText);
+        setImageMap(runningImageMap);
+        setExtractedImages(runningImages);
+        setStatus('Hoàn thành trích xuất! Chữ, công thức và hình ảnh đã được dán ngay dưới từng câu hỏi.');
+        setSuccess('Đã trích xuất xong nội dung. Toàn bộ hình ảnh/đồ thị đã được tự động dán ngay bên dưới các câu hỏi tương ứng và sẵn sàng xuất ra file Word.');
+        setProgress(100);
+        return;
       }
 
       setProgress(80);
