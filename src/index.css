@@ -84,3 +84,15 @@ mjx-container {
   margin-left: -50%;
   margin-right: 50%;
 }
+
+/* Prevent KaTeX display blocks/tables from overflowing or overlapping adjacent lines */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  max-width: 100%;
+}
+.katex-error {
+  display: inline-block;
+  word-break: break-word;
+}

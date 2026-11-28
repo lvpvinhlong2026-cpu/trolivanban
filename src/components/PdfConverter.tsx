@@ -34,6 +34,7 @@ import {
   buildPdfAndImageBatches,
   splitWordTextIntoChunks,
   buildContinueContextSummary,
+  convertLatexTablesToMarkdown,
   OcrPageRangeInfo,
   OcrBatch,
 } from '../utils/ocrChunkHelper';
@@ -72,7 +73,7 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Mở đầu mỗi câu hỏi PHẢI là "Câu X:" (Ví dụ: Câu 1:, Câu 2:).
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
-3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. TUYỆT ĐỐI KHÔNG tự ý cắt bớt chữ, KHÔNG tóm tắt, KHÔNG bỏ sót bất kỳ câu hỏi hay dòng nào.
+3. Về Cấu trúc Văn bản & Bảng biểu: Giữ nguyên các đoạn văn. TUYỆT ĐỐI KHÔNG tự ý cắt bớt chữ, KHÔNG tóm tắt, KHÔNG bỏ sót bất kỳ câu hỏi hay dòng nào. Nếu có bảng số liệu hoặc bảng Đúng/Sai, hãy dùng bảng Markdown chuẩn (| ... |) hoặc liệt kê các ý a), b), c), d) thành từng dòng; TUYỆT ĐỐI KHÔNG dùng \\begin{tabular}, \\begin{array} hay \\multicolumn cho bảng văn bản.
 4. ${IMAGE_EXTRACTION_GUIDE}
 5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
   } else if (parsingMode === 'tag_questions') {
@@ -943,7 +944,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
           }
         }
 
-        const finalText = batchResults.filter(Boolean).join('\n\n');
+        const finalText = convertLatexTablesToMarkdown(batchResults.filter(Boolean).join('\n\n'));
         imageMapRef.current = runningImageMap;
         extractedImagesRef.current = runningImages;
         setResultText(finalText);

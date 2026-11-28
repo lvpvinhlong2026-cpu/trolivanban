@@ -193,3 +193,87 @@ export function buildContinueContextSummary(existingText: string): string {
       : ''
   }ĐOẠN CUỐI ĐÃ SINH:\n"""${tail}"""`;
 }
+
+/**
+ * Tự động chuyển các bảng văn bản/Đúng-Sai bị AI sinh dưới dạng LaTeX (\begin{tabular} hoặc \begin{array})
+ * sang bảng Markdown chuẩn (| ... |) để không bị lỗi hiển thị KaTeX hay lỗi xuất Word.
+ */
+export function convertLatexTablesToMarkdown(input: string): string {
+  if (!input) return '';
+
+  const unwrapTextCommand = (cell: string): string => {
+    let s = cell.trim();
+    s = s.replace(/\\multicolumn\{\d+\}\{(?:[^{}]|\{[^{}]*\})*\}\{([\s\S]*?)\}/g, '$1');
+    s = s.replace(/\\bigcirc/g, '◯');
+    s = s.replace(/\\hline/g, '');
+    // Tách các đoạn \text{...} và phần toán ở giữa: biến phần toán nằm ngoài \text{} thành $...$
+    if (/\\text(?:bf|it|rm|sf)?\{/.test(s)) {
+      const parts: string[] = [];
+      let lastIdx = 0;
+      const textCmdRegex = /\\text(?:bf|it|rm|sf)?\{([^{}]*)\}/g;
+      let m: RegExpExecArray | null;
+      while ((m = textCmdRegex.exec(s)) !== null) {
+        if (m.index > lastIdx) {
+          const mathSeg = s.slice(lastIdx, m.index).trim();
+          if (mathSeg) {
+            parts.push(mathSeg.startsWith('$') ? mathSeg : `$${mathSeg}$`);
+          }
+        }
+        parts.push(m[1]);
+        lastIdx = m.index + m[0].length;
+      }
+      if (lastIdx < s.length) {
+        const mathSeg = s.slice(lastIdx).trim();
+        if (mathSeg) {
+          parts.push(mathSeg.startsWith('$') ? mathSeg : `$${mathSeg}$`);
+        }
+      }
+      s = parts.join(' ');
+    }
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  // Khớp cả khối có $$...$$ hoặc $...$ bọc ngoài, hoặc đứng trần (\begin{tabular}...\end{tabular})
+  // Hỗ trợ tham số cột có 1 cấp ngoặc lồng như {|m{11.5cm}|c|c|}
+  const tableBlockRegex =
+    /(?:\$\$|\$)?\s*\\begin\{(tabular|array)\}(?:\[[^\]]*\])?\{(?:[^{}]|\{[^{}]*\})*\}([\s\S]*?)\\end\{\1\}\s*(?:\$\$|\$)?/g;
+
+  return input.replace(tableBlockRegex, (fullMatch, envName: string, body: string) => {
+    const isTextOrTrueFalseTable =
+      envName === 'tabular' ||
+      /\\multicolumn|\\text(?:bf)?\{|Phát biểu|Đúng|Sai|\\bigcirc|◯|Nhóm|Tần số/i.test(body);
+
+    if (!isTextOrTrueFalseTable) {
+      return fullMatch;
+    }
+
+    const rawRows = body
+      .replace(/\\hline/g, '\n')
+      .split(/\\\\/)
+      .map(r => r.trim())
+      .filter(Boolean);
+
+    const parsedRows: string[][] = [];
+    for (const row of rawRows) {
+      const cols = row.split('&').map(c => unwrapTextCommand(c));
+      if (cols.some(c => c.length > 0)) {
+        parsedRows.push(cols);
+      }
+    }
+
+    if (parsedRows.length === 0) return fullMatch;
+
+    const colCount = Math.max(...parsedRows.map(r => r.length));
+    const padRow = (cols: string[]) => {
+      const padded = [...cols];
+      while (padded.length < colCount) padded.push('');
+      return `| ${padded.join(' | ')} |`;
+    };
+
+    const header = padRow(parsedRows[0]);
+    const separator = `| ${Array(colCount).fill('---').join(' | ')} |`;
+    const bodyRows = parsedRows.slice(1).map(padRow);
+
+    return `\n\n${[header, separator, ...bodyRows].join('\n')}\n\n`;
+  });
+}

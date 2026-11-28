@@ -5,6 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import 'katex/dist/katex.min.css';
 import { Crop, Image as ImageIcon } from 'lucide-react';
+import { convertLatexTablesToMarkdown } from '../utils/ocrChunkHelper';
 
 interface MathJaxRendererProps {
   content: string;
@@ -26,10 +27,11 @@ export default function MathJaxRenderer({
   // 2. Chuyển \[ và \] thành $$ vì remark-math chuộng $ và $$
   // 3. Chuyển \( và \) thành $
   // 4. Chuyển [HÌNH X] thành cú pháp ảnh Markdown ![Hình X](image_X)
-  let processedContent = (content || '')
+  let processedContent = convertLatexTablesToMarkdown(content || '')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/\\begin\{tabular\}/g, '\\begin{array}')
+    .replace(/\\begin\{tabular\}(\{[^}]*\})?/g, '\\begin{array}$1')
     .replace(/\\end\{tabular\}/g, '\\end{array}')
+    .replace(/\\multicolumn\{\d+\}\{[^}]*\}\{([^}]*)\}/g, '$1')
     .replace(/\\\[/g, '$$$$')
     .replace(/\\\]/g, '$$$$')
     .replace(/\\\(/g, '$')
