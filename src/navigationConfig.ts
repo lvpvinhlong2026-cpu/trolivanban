@@ -31,18 +31,16 @@ export type TabId =
   | 'infographic'
   | 'video_merge'
   | 'tts'
-  | 'space_3d'
-  | 'simulation'
   | 'guide';
 
-export type CategoryId = 'all' | 'docs' | 'prompt' | 'visual' | 'space_3d' | 'help';
+export type CategoryId = 'all' | 'docs' | 'prompt' | 'visual' | 'help';
 
 export interface TabConfig {
   id: TabId;
   label: string;
   shortLabel: string;
   sub: string;
-  category: 'docs' | 'prompt' | 'visual' | 'space_3d' | 'help';
+  category: 'docs' | 'prompt' | 'visual' | 'help';
   icon: LucideIcon;
   badge: string;
   badgeVariant: 'ai' | 'offline' | 'standard' | 'creative' | 'info';
@@ -86,15 +84,6 @@ export const CATEGORIES: CategoryConfig[] = [
     icon: Palette,
     colorName: 'amber',
     count: 3,
-  },
-  {
-    id: 'space_3d',
-    label: 'Không Gian 3D & Oxyz',
-    shortLabel: '3D & Mô Phỏng AI',
-    sub: 'GeoGebra 3D AI, Khối tròn xoay & Mô phỏng tương tác HTML5 Canvas',
-    icon: Box,
-    colorName: 'teal',
-    count: 2,
   },
   {
     id: 'help',
@@ -242,30 +231,6 @@ export const TABS: TabConfig[] = [
     badge: 'TTS AI',
     badgeVariant: 'ai',
     keywords: ['tts', 'giọng nói', 'đọc văn bản', 'text to speech', 'tiếng việt', 'âm thanh', 'mp3', 'wav'],
-  },
-
-  // --- NHÓM 4: KHÔNG GIAN 3D & MÔ PHỎNG AI ---
-  {
-    id: 'space_3d',
-    label: 'Không gian 3D & Oxyz (GeoGebra AI)',
-    shortLabel: '3D & Oxyz',
-    sub: 'Sinh mã GeoGebra 3D từ mô tả tiếng Việt hoặc ảnh đề bài, khối tròn xoay',
-    category: 'space_3d',
-    icon: Box,
-    badge: 'GeoGebra AI',
-    badgeVariant: 'ai',
-    keywords: ['geogebra', '3d', 'oxyz', 'không gian', 'hình học không gian', 'tròn xoay', 'hình chóp', 'lăng trụ', 'ai'],
-  },
-  {
-    id: 'simulation',
-    label: 'Mô Phỏng Động AI',
-    shortLabel: 'Mô Phỏng AI',
-    sub: 'Tạo mô phỏng tương tác HTML5 Canvas / p5.js cho bài học Toán - Lý - Hóa',
-    category: 'space_3d',
-    icon: Play,
-    badge: 'p5.js AI',
-    badgeVariant: 'creative',
-    keywords: ['mô phỏng', 'simulation', 'động', 'tương tác', 'canvas', 'p5js', 'đạo hàm', 'chuyển động', 'ai'],
   },
 
   // --- NHÓM 5: TRỢ GIÚP ---

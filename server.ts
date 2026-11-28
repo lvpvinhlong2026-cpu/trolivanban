@@ -708,10 +708,10 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
     }
   });
 
-  // Vietnamese Text-to-Speech proxy: Edge Neural TTS (Hoài My / Nam Minh) with Google TTS fallback
+  // Vietnamese Text-to-Speech proxy: Edge Neural TTS (Hoài My / Nam Minh) with Gemini TTS & Google TTS fallback
   app.post("/api/tts-vi", async (req, res) => {
     try {
-      const { text = "", speed = 1, voice = "vi-VN-HoaiMyNeural", pitch = 0 } = req.body || {};
+      const { text = "", speed = 1, voice = "vi-VN-HoaiMyNeural", pitch = 0, apiKey = "" } = req.body || {};
       const cleaned = String(text).replace(/\s+/g, " ").trim();
       if (!cleaned) {
         return res.status(400).json({ error: "Vui lòng nhập văn bản tiếng Việt." });
@@ -850,7 +850,67 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
           return res.send(neuralBuf);
         } catch (edgeErr) {
           usedFallback = true;
-          console.warn("Edge Neural TTS fallback to Google TTS:", edgeErr);
+          console.warn("Edge Neural TTS fallback:", edgeErr);
+
+          // If user requested Male voice (NamMinh) and Edge TTS failed, try Gemini TTS if server/client has API key
+          const serverKeys = parseServerApiKeys(apiKey);
+          if (serverKeys.length > 0) {
+            const gemVoice = voice === "vi-VN-NamMinhNeural" ? "Charon" : "Kore";
+            for (const k of serverKeys) {
+              try {
+                const gRes = await fetch(
+                  `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(k)}`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      contents: [{ parts: [{ text: `Đọc bằng giọng tiếng Việt chuẩn, truyền cảm:\n\n${cleaned}` }] }],
+                      generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: gemVoice } } },
+                      },
+                    }),
+                  }
+                );
+                if (gRes.ok) {
+                  const gData: any = await gRes.json();
+                  const inlineAudio = gData?.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData)?.inlineData;
+                  if (inlineAudio?.data) {
+                    const pcmBuf = Buffer.from(inlineAudio.data, "base64");
+                    const wavHeader = Buffer.alloc(44);
+                    wavHeader.write("RIFF", 0);
+                    wavHeader.writeUInt32LE(36 + pcmBuf.length, 4);
+                    wavHeader.write("WAVE", 8);
+                    wavHeader.write("fmt ", 12);
+                    wavHeader.writeUInt32LE(16, 16);
+                    wavHeader.writeUInt16LE(1, 20);
+                    wavHeader.writeUInt16LE(1, 22);
+                    wavHeader.writeUInt32LE(24000, 24);
+                    wavHeader.writeUInt32LE(48000, 28);
+                    wavHeader.writeUInt16LE(2, 32);
+                    wavHeader.writeUInt16LE(16, 34);
+                    wavHeader.write("data", 36);
+                    wavHeader.writeUInt32LE(pcmBuf.length, 40);
+                    const wavBuf = Buffer.concat([wavHeader, pcmBuf]);
+                    res.setHeader("Content-Type", "audio/wav");
+                    res.setHeader("Content-Length", wavBuf.length);
+                    res.setHeader("X-Tts-Engine", "gemini-fallback");
+                    return res.send(wavBuf);
+                  }
+                }
+              } catch {
+                // try next key
+              }
+            }
+          }
+
+          // If user specifically chose Male voice (NamMinh) and no male TTS is available, return explicit error instead of silently playing female Google voice
+          if (voice === "vi-VN-NamMinhNeural") {
+            return res.status(503).json({
+              error:
+                "Không kết nối được giọng Nam Minh (máy chủ Microsoft Edge TTS đang chặn kết nối). Giọng miễn phí dự phòng của Google chỉ có giọng nữ. Để dùng giọng Nam truyền cảm, hãy nhập Gemini API Key trong Cài đặt rồi dùng tab 'Giọng AI Gemini (.wav)' (chọn Charon / Puck / Fenrir).",
+            });
+          }
         }
       }
 

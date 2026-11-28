@@ -297,6 +297,7 @@ export default function TextToSpeechTool({ apiKey }: Props) {
           speed: rate,
           voice: viNeuralVoice,
           pitch: viPitchHz,
+          apiKey,
         }),
       });
 
@@ -320,12 +321,14 @@ export default function TextToSpeechTool({ apiKey }: Props) {
       const engine = res.headers.get('X-Tts-Engine') || '';
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-      setAudioExt('mp3');
+      setAudioExt(engine === 'gemini-fallback' ? 'wav' : 'mp3');
       setAudioUrl(url);
       if (engine === 'google-fallback') {
         setSuccess(
-          'Máy chủ Microsoft Neural TTS tạm thời bị chặn nên đã tự động chuyển sang giọng Google Tiếng Việt (Nữ). Để dùng giọng Nam truyền cảm (Puck / Charon / Fenrir), bạn hãy chuyển sang tab "Giọng AI Gemini (.wav)".'
+          'Máy chủ Microsoft Neural TTS tạm thời bị chặn nên đã tự động chuyển sang giọng Google Tiếng Việt (Nữ).'
         );
+      } else if (engine === 'gemini-fallback') {
+        setSuccess('Đã tạo giọng đọc Tiếng Việt bằng Gemini AI (.wav)!');
       } else {
         setSuccess('Đã tạo giọng đọc Tiếng Việt chuẩn! Đang sẵn sàng phát và tải về (.mp3).');
       }

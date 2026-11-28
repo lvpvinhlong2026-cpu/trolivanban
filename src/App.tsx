@@ -38,8 +38,6 @@ const PdfSplitter = lazy(() => import('./components/PdfSplitter'));
 const InfographicGenerator = lazy(() => import('./components/InfographicGenerator'));
 const MindmapGenerator = lazy(() => import('./components/MindmapGenerator'));
 const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'));
-const Geogebra3DTool = lazy(() => import('./components/Geogebra3DTool'));
-const SimulationGenerator = lazy(() => import('./components/SimulationGenerator'));
 const VideoMergerTool = lazy(() => import('./components/VideoMergerTool'));
 const TextToSpeechTool = lazy(() => import('./components/TextToSpeechTool'));
 const UserGuide = lazy(() => import('./components/UserGuide'));
@@ -60,9 +58,6 @@ function getCategoryFromTab(tab: TabId): RibbonCategoryId {
     case 'video_merge':
     case 'tts':
       return 'visual';
-    case 'space_3d':
-    case 'simulation':
-      return 'space_3d';
     case 'guide':
     default:
       return 'help';
@@ -550,21 +545,7 @@ export default function App() {
               {/* 7C. CHUYỂN VĂN BẢN THÀNH GIỌNG NÓI (TTS) */}
               {visitedTabs.has('tts') && (
                 <div className={activeTab === 'tts' ? 'block animate-fade-in' : 'hidden'}>
-                  <TextToSpeechTool apiKey={appData.apiKey} />
-                </div>
-              )}
-
-              {/* 8. KHÔNG GIAN 3D & OXYZ (GEOGEBRA 3D AI) */}
-              {visitedTabs.has('space_3d') && (
-                <div className={activeTab === 'space_3d' ? 'block animate-fade-in' : 'hidden'}>
-                  <Geogebra3DTool apiKey={apiKey} model={preferredModel} />
-                </div>
-              )}
-
-              {/* 9. MÔ PHỎNG ĐỘNG TƯƠNG TÁC AI (HTML5 / P5.JS) */}
-              {visitedTabs.has('simulation') && (
-                <div className={activeTab === 'simulation' ? 'block animate-fade-in' : 'hidden'}>
-                  <SimulationGenerator apiKey={apiKey} model={preferredModel} />
+                  <TextToSpeechTool apiKey={apiKey} />
                 </div>
               )}
 

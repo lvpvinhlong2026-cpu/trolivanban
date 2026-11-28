@@ -8,7 +8,7 @@
 import React from 'react';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 
-export type RibbonCategoryId = 'docs' | 'prompt' | 'visual' | 'space_3d' | 'help';
+export type RibbonCategoryId = 'docs' | 'prompt' | 'visual' | 'help';
 
 export interface RibbonTabStripProps {
   activeCategory: RibbonCategoryId;
@@ -21,7 +21,6 @@ const RIBBON_TABS: { id: RibbonCategoryId; label: string }[] = [
   { id: 'docs', label: 'Văn Bản & PDF' },
   { id: 'prompt', label: 'Prompt AI' },
   { id: 'visual', label: 'Đồ Họa & Video' },
-  { id: 'space_3d', label: 'Không Gian 3D & Oxyz' },
   { id: 'help', label: 'Hướng Dẫn' },
 ];
 
