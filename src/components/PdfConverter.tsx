@@ -833,17 +833,24 @@ export default function PdfConverter({ apiKey, model }: Props) {
         const batches = await buildPdfAndImageBatches(files, 1);
         const batchResults: string[] = [];
 
-        // Nếu một trang PDF tách ra quá nặng (> 3.5MB base64), chuyển sang dùng ảnh JPEG đã render để gửi siêu nhanh
+        // Chuẩn hóa số trang trong thẻ crop:... về đúng số trang thực tế của lô hiện tại
+        const normalizeBatchCropPages = (raw: string, actualPage: number) => {
+          return raw.replace(
+            /crop:\s*(?:(?:page\s*)?\d+\s*,)?\s*(\[?\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\]?)/gi,
+            `crop:${actualPage},$1`
+          );
+        };
+
+        // Ưu tiên gửi ảnh trang đã render (tỷ lệ 1:1 với canvas cắt hình -> tọa độ bounding box chính xác nhất & siêu nhẹ trên Vercel)
         const optimizeBatchFiles = (batch: OcrBatch) => {
           return batch.files.map((f, idx) => {
-            if (f.mimeType === 'application/pdf' && f.base64.length > 3_500_000) {
-              const canvas = currentCanvases[batch.startPage - 1 + idx];
-              if (canvas) {
-                const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
-                const b64 = jpegUrl.split(',')[1];
-                if (b64) {
-                  return { base64: b64, mimeType: 'image/jpeg' };
-                }
+            const pageIdx = batch.startPage - 1 + idx;
+            const canvas = currentCanvases[pageIdx];
+            if (f.mimeType === 'application/pdf' && canvas) {
+              const jpegUrl = canvas.toDataURL('image/jpeg', 0.9);
+              const b64 = jpegUrl.split(',')[1];
+              if (b64) {
+                return { base64: b64, mimeType: 'image/jpeg' };
               }
             }
             return f;
@@ -922,13 +929,11 @@ export default function PdfConverter({ apiKey, model }: Props) {
             if (!batchRes.text || !batchRes.text.trim()) break;
             acc += '\n' + batchRes.text;
           }
-          batchResults.push(acc.trim());
-
-          // Cập nhật kết quả dần từng trang để người dùng thấy tiến độ ngay
-          const partialText = batchResults.filter(Boolean).join('\n\n');
-          if (partialText) {
-            setResultText(partialText);
-          }
+          const normalizedAcc =
+            batch.startPage === batch.endPage
+              ? normalizeBatchCropPages(acc.trim(), batch.startPage)
+              : acc.trim();
+          batchResults.push(normalizedAcc);
 
           if (bi < batches.length - 1) {
             await new Promise(r => setTimeout(r, 350));
