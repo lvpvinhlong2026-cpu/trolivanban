@@ -1,6 +1,6 @@
 import katex from 'katex';
 import { mml2omml } from 'mathml2omml';
-import { xml2js } from 'xml-js';
+import { xml2js, js2xml } from 'xml-js';
 import JSZip from 'jszip';
 import {
   Document,
@@ -224,13 +224,123 @@ export function cleanLatex(latex: string): string {
   } else if (s.startsWith('\\(') && s.endsWith('\\)')) {
     s = s.slice(2, -2).trim();
   }
+  // Normalize Vietnamese-style LaTeX aliases for KaTeX
+  s = s
+    .replace(/\\tg\b/g, '\\tan')
+    .replace(/\\cotg\b/g, '\\cot')
+    .replace(/\\arctg\b/g, '\\arctan')
+    .replace(/\\arccotg\b/g, '\\operatorname{arccot}');
   return s;
+}
+
+/**
+ * Convert <m:acc> vector arrows (U+20D7, →, ←, ↔) into <m:groupChr> with pos="top" and vertJc="bot"
+ * so arrows stretch across multi-letter vectors (e.g. CM, MB) and never drop onto the letters.
+ */
+function upgradeVectorAccentsToGroupChr(omml: string, defaultWrPrXml: string): string {
+  try {
+    const tree = xml2js(omml, { compact: false }) as any;
+    const arrowMap: Record<string, string> = {
+      '\u20d7': '\u2192', // combining right arrow above -> rightwards arrow
+      '\u2192': '\u2192',
+      '\u27f6': '\u2192',
+      '\u20d6': '\u2190',
+      '\u2190': '\u2190',
+      '\u27f5': '\u2190',
+      '\u20e1': '\u2194',
+      '\u2194': '\u2194',
+    };
+    const defaultCtrlPr = (xml2js(`<m:ctrlPr>${defaultWrPrXml}</m:ctrlPr>`, { compact: false }) as any).elements[0];
+
+    const walk = (node: any) => {
+      if (!node || !Array.isArray(node.elements)) return;
+      for (const child of node.elements) {
+        walk(child);
+      }
+      if (node.type === 'element' && node.name === 'm:acc') {
+        const accPr = node.elements.find((e: any) => e.type === 'element' && e.name === 'm:accPr');
+        const chrNode = accPr?.elements?.find((e: any) => e.type === 'element' && e.name === 'm:chr');
+        const rawChr = chrNode?.attributes?.['m:val'];
+        if (rawChr && arrowMap[rawChr]) {
+          const arrowChar = arrowMap[rawChr];
+          const existingCtrlPr = accPr.elements.find((e: any) => e.type === 'element' && e.name === 'm:ctrlPr');
+          const eNode = node.elements.find((e: any) => e.type === 'element' && e.name === 'm:e');
+          node.name = 'm:groupChr';
+          node.elements = [
+            {
+              type: 'element',
+              name: 'm:groupChrPr',
+              elements: [
+                { type: 'element', name: 'm:chr', attributes: { 'm:val': arrowChar } },
+                { type: 'element', name: 'm:pos', attributes: { 'm:val': 'top' } },
+                { type: 'element', name: 'm:vertJc', attributes: { 'm:val': 'bot' } },
+                existingCtrlPr || defaultCtrlPr,
+              ],
+            },
+            ...(eNode ? [eNode] : []),
+          ];
+        }
+      }
+    };
+
+    walk(tree);
+    return js2xml(tree, { compact: false });
+  } catch {
+    return omml;
+  }
+}
+
+/**
+ * Normalize OMML XML so Word renders math with Cambria Math at matching font size
+ * and proper OOXML element ordering (<m:rPr> before <w:rPr>).
+ */
+function normalizeOmmlStyling(omml: string, fontSizeHalfPt: number): string {
+  const mathFontXml = `<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Cambria Math"/><w:sz w:val="${fontSizeHalfPt}"/><w:szCs w:val="${fontSizeHalfPt}"/>`;
+  const defaultWrPr = `<w:rPr>${mathFontXml}</w:rPr>`;
+
+  // 1. Fix <m:r> order (<m:rPr> must precede <w:rPr>) and inject Cambria Math + size
+  let out = omml.replace(/<m:r>([\s\S]*?)<\/m:r>/g, (_full, inner: string) => {
+    const mRPrMatch = inner.match(/<m:rPr>[\s\S]*?<\/m:rPr>/);
+    const wRPrMatch = inner.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/);
+    let rest = inner
+      .replace(/<m:rPr>[\s\S]*?<\/m:rPr>/g, '')
+      .replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '');
+
+    const mRPr = mRPrMatch ? mRPrMatch[0] : '';
+    let wRPrInner = wRPrMatch ? wRPrMatch[1] : '';
+    if (!wRPrInner.includes('w:rFonts')) {
+      wRPrInner = `<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Cambria Math"/>` + wRPrInner;
+    }
+    if (!wRPrInner.includes('w:sz')) {
+      wRPrInner += `<w:sz w:val="${fontSizeHalfPt}"/><w:szCs w:val="${fontSizeHalfPt}"/>`;
+    }
+    return `<m:r>${mRPr}<w:rPr>${wRPrInner}</w:rPr>${rest}</m:r>`;
+  });
+
+  // 2. Ensure <m:ctrlPr> in math structure properties carries Cambria Math + size
+  out = out.replace(/<m:ctrlPr\s*\/>/g, `<m:ctrlPr>${defaultWrPr}</m:ctrlPr>`);
+  out = out.replace(
+    /<(m:(?:accPr|fPr|radPr|dPr|naryPr|barPr|sSupPr|sSubPr|sSubSupPr|limLowPr|limUppPr|mPr|eqArrPr|boxPr))>([\s\S]*?)<\/\1>/g,
+    (full, tag, inner: string) => {
+      if (inner.includes('<m:ctrlPr')) return full;
+      return `<${tag}>${inner}<m:ctrlPr>${defaultWrPr}</m:ctrlPr></${tag}>`;
+    }
+  );
+
+  // 3. Upgrade vector arrows from <m:acc> to <m:groupChr>
+  out = upgradeVectorAccentsToGroupChr(out, defaultWrPr);
+
+  return out;
 }
 
 /**
  * Convert a LaTeX formula into OMML XML (<m:oMath> or <m:oMathPara>)
  */
-export function latexToOmml(rawLatex: string, isBlock: boolean = false): string | null {
+export function latexToOmml(
+  rawLatex: string,
+  isBlock: boolean = false,
+  fontSizeHalfPt: number = DEFAULT_FONT_SIZE_PT * 2
+): string | null {
   try {
     const expr = cleanLatex(rawLatex);
     if (!expr) return null;
@@ -252,10 +362,14 @@ export function latexToOmml(rawLatex: string, isBlock: boolean = false): string 
     let omml = mml2omml(match[0]);
 
     // Fix bug in mathml2omml where < and & inside <m:t> are not XML-escaped
-    omml = omml.replace(/<m:t([^>]*)>([\s\S]*?)<\/m:t>/g, (_mTag, attrs, content) => {
+    // (Use (\s[^>]*)? so <m:t> never matches <m:type .../>!)
+    omml = omml.replace(/<m:t(\s[^>]*)?>([\s\S]*?)<\/m:t>/g, (_mTag, attrs = '', content) => {
       const escaped = content.replace(/&(?!(amp|lt|gt|quot|apos);)/g, '&amp;').replace(/</g, '&lt;');
       return `<m:t${attrs}>${escaped}</m:t>`;
     });
+
+    // Deduplicate repeated <m:argPr> emitted by mathml2omml for \dfrac / \mstyle
+    omml = omml.replace(/(<m:argPr><m:scrLvl m:val="\d+"\/><\/m:argPr>)\1+/g, '$1');
 
     // Ensure standard OMML namespaces are declared
     if (!omml.includes('xmlns:m=')) {
@@ -265,8 +379,10 @@ export function latexToOmml(rawLatex: string, isBlock: boolean = false): string 
       );
     }
 
+    omml = normalizeOmmlStyling(omml, fontSizeHalfPt);
+
     if (isBlock && !omml.startsWith('<m:oMathPara')) {
-      omml = `<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${omml}</m:oMathPara>`;
+      omml = `<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${omml}</m:oMathPara>`;
     }
 
     return omml;
@@ -361,7 +477,7 @@ export function parseLineWithFormulas(
 
     const formulaWithDelim = match[0];
     const isBlock = formulaWithDelim.startsWith('$$') || formulaWithDelim.startsWith('\\[');
-    const omml = latexToOmml(formulaWithDelim, isBlock);
+    const omml = latexToOmml(formulaWithDelim, isBlock, size);
 
     if (omml) {
       try {
@@ -1446,13 +1562,31 @@ export async function generateDocxBlob(
   const rawBlob = await Packer.toBlob(doc);
 
   // Safety post-processing: Guarantee 0 <undefined> tags in word/document.xml
+  // and inject <m:mathPr> into word/settings.xml so Word renders Cambria Math equations properly
   let finalBlob: Blob = rawBlob;
   try {
     const zip = await JSZip.loadAsync(rawBlob);
+    let modified = false;
+
     let docXml = await zip.file('word/document.xml')?.async('string');
     if (docXml && (docXml.includes('<undefined>') || docXml.includes('</undefined>'))) {
       docXml = docXml.replace(/<undefined>/g, '').replace(/<\/undefined>/g, '');
       zip.file('word/document.xml', docXml);
+      modified = true;
+    }
+
+    let settingsXml = await zip.file('word/settings.xml')?.async('string');
+    if (settingsXml && !settingsXml.includes('<m:mathPr')) {
+      const mathPrBlock =
+        '<m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr>';
+      if (settingsXml.includes('</w:settings>')) {
+        settingsXml = settingsXml.replace('</w:settings>', `${mathPrBlock}</w:settings>`);
+        zip.file('word/settings.xml', settingsXml);
+        modified = true;
+      }
+    }
+
+    if (modified) {
       finalBlob = await zip.generateAsync({ type: 'blob' });
     }
   } catch (cleanErr) {

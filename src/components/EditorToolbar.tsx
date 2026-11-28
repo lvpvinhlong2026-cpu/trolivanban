@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash, ClipboardPaste, PenLine, Play, Loader2 } from 'lucide-react';
+import { Trash, ClipboardPaste, Play, Loader2 } from 'lucide-react';
 
 interface Props {
   text: string;
@@ -37,11 +37,6 @@ export default function EditorToolbar({
     }
   };
 
-  const handleEdit = () => {
-    // Sửa: Focus vào khung soạn thảo (đang sử dụng div contentEditable hoặc textarea)
-    alert('Chức năng sửa đã được bật. Vui lòng bấm vào khung văn bản bên dưới để chỉnh sửa trực tiếp.');
-  };
-
   return (
     <div className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-3 py-2 flex items-center gap-2 overflow-x-auto">
       <button 
@@ -55,17 +50,9 @@ export default function EditorToolbar({
       <button 
         onClick={handlePaste}
         className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition-colors shadow-sm whitespace-nowrap"
-        title="Dán văn bản"
+        title={hasPendingImage ? 'Dán hình vừa cắt vào cuối bài' : 'Dán văn bản'}
       >
-        <ClipboardPaste size={14} /> Dán
-      </button>
-
-      <button 
-        onClick={handleEdit}
-        className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 transition-colors shadow-sm whitespace-nowrap"
-        title="Sửa nội dung"
-      >
-        <PenLine size={14} /> Sửa
+        <ClipboardPaste size={14} /> {hasPendingImage ? 'Dán hình' : 'Dán'}
       </button>
 
       <div className="flex-1 min-w-[20px]"></div>

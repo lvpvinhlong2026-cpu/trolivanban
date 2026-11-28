@@ -4,6 +4,11 @@ import { Document, Packer, Paragraph, TextRun } from 'docx';
 import JSZip from 'jszip';
 import EditorToolbar from './EditorToolbar';
 import MarkdownEditor from './MarkdownEditor';
+import {
+  buildPdfAndImageBatches,
+  splitWordTextIntoChunks,
+  buildContinueContextSummary,
+} from '../utils/ocrChunkHelper';
 
 interface Props {
   apiKey: string;
@@ -253,81 +258,112 @@ export default function StandardizeExamGenerator({ apiKey, model }: Props) {
         }
 
         setProgress(40);
-        setStatus('Đang phân tích cấu trúc đề và sinh đề mới (AI đang làm việc)...');
+        const wordChunks = splitWordTextIntoChunks(parsedText, 7000);
+        const wordParts: string[] = [];
+        let allFinished = true;
 
-        const res = await fetch('/api/convert-word', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            textContent: parsedText,
-            parsingMode: 'standardize_exam',
-            model: model || 'gemini-1.5-pro',
-            apiKey: apiKey,
-            includeShortSolution
-          })
-        });
+        for (let ci = 0; ci < wordChunks.length; ci++) {
+          setStatus(
+            wordChunks.length > 1
+              ? `Đang chuẩn hóa phần ${ci + 1}/${wordChunks.length} của file Word...`
+              : 'Đang phân tích cấu trúc đề và sinh đề mới (AI đang làm việc)...'
+          );
+          setProgress(40 + Math.round((ci / wordChunks.length) * 40));
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+          const callWord = async (continueText?: string) => {
+            const res = await fetch('/api/convert-word', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                textContent: wordChunks[ci],
+                parsingMode: 'standardize_exam',
+                model: model || 'gemini-2.5-flash',
+                apiKey: apiKey,
+                includeShortSolution,
+                ...(continueText ? { continueFromText: continueText } : {}),
+              }),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+            }
+            return res.json();
+          };
+
+          let data = await callWord();
+          let acc = (data.text || '') as string;
+          let autoLoop = 0;
+          while (data.isFinished === false && autoLoop < 3) {
+            autoLoop++;
+            setStatus(`Đang tự động sinh tiếp phần ${ci + 1}/${wordChunks.length} (lần ${autoLoop})...`);
+            data = await callWord(acc);
+            if (!data.text || !String(data.text).trim()) break;
+            acc += '\n' + data.text;
+          }
+          if (data.isFinished === false) allFinished = false;
+          wordParts.push(acc.trim());
         }
 
-        const data = await res.json();
-        extractedText = data.text;
-        if (data.isFinished === false) setIsAiFinished(false);
-        else setIsAiFinished(true);
+        extractedText = wordParts.filter(Boolean).join('\n\n');
+        setIsAiFinished(allFinished);
 
       } else {
-        setStatus('Đang đọc dữ liệu file...');
+        setStatus('Đang đọc và chia nhỏ trang tài liệu để tránh sót câu...');
+        setProgress(25);
 
-        const base64Files = [];
-        for (let i = 0; i < files.length; i++) {
-          const f = files[i];
-          if (f.name.toLowerCase().endsWith('.docx')) {
-            throw new Error('Chế độ xử lý hàng loạt hiện tại chỉ hỗ trợ Ảnh và PDF, không hỗ trợ trộn file Word chung với Ảnh.');
+        const batches = await buildPdfAndImageBatches(files, 2);
+        const batchParts: string[] = [];
+        let allFinished = true;
+
+        for (let bi = 0; bi < batches.length; bi++) {
+          const batch = batches[bi];
+          const rangeLabel =
+            batch.startPage === batch.endPage
+              ? `trang ${batch.startPage}/${batch.totalPages}`
+              : `trang ${batch.startPage}–${batch.endPage}/${batch.totalPages}`;
+          setStatus(
+            batches.length > 1
+              ? `Đang chuẩn hóa ${rangeLabel} (lô ${bi + 1}/${batches.length})...`
+              : 'Đang phân tích cấu trúc đề và sinh đề mới (AI đang làm việc - có thể mất vài phút)...'
+          );
+          setProgress(30 + Math.round((bi / batches.length) * 55));
+
+          const callPdf = async (continueText?: string) => {
+            const res = await fetch('/api/convert-pdf', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                files: batch.files,
+                parsingMode: 'standardize_exam',
+                model: model || 'gemini-2.5-flash',
+                apiKey: apiKey,
+                includeShortSolution,
+                ...(continueText ? { continueFromText: continueText } : {}),
+              }),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+            }
+            return res.json();
+          };
+
+          let data = await callPdf();
+          let acc = (data.text || '') as string;
+          let autoLoop = 0;
+          while (data.isFinished === false && autoLoop < 3) {
+            autoLoop++;
+            setStatus(`Đang tự động sinh tiếp ${rangeLabel} (lần ${autoLoop})...`);
+            data = await callPdf(acc);
+            if (!data.text || !String(data.text).trim()) break;
+            acc += '\n' + data.text;
           }
-
-          const base64Data = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(f);
-            reader.onload = () => {
-              const result = reader.result?.toString().split(',')[1];
-              if (result) resolve(result);
-              else reject(new Error('Không thể đọc dữ liệu file.'));
-            };
-            reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
-          });
-
-          base64Files.push({
-            base64: base64Data,
-            mimeType: f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
-          });
+          if (data.isFinished === false) allFinished = false;
+          batchParts.push(acc.trim());
         }
 
-        setProgress(30);
-        setStatus('Đang phân tích cấu trúc đề và sinh đề mới (AI đang làm việc - có thể mất vài phút)...');
-
-        const res = await fetch('/api/convert-pdf', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            files: base64Files,
-            parsingMode: 'standardize_exam',
-            model: model || 'gemini-1.5-pro',
-            apiKey: apiKey,
-            includeShortSolution
-          })
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Lỗi từ máy chủ API.');
-        }
-
-        const data = await res.json();
-        extractedText = data.text;
-        if (data.isFinished === false) setIsAiFinished(false);
-        else setIsAiFinished(true);
+        extractedText = batchParts.filter(Boolean).join('\n\n');
+        setIsAiFinished(allFinished);
       }
 
       setProgress(70);
@@ -346,39 +382,16 @@ export default function StandardizeExamGenerator({ apiKey, model }: Props) {
 
   const handleContinueConvert = async () => {
     if (files.length === 0 || !resultText) return;
-    if (!apiKey) {
-      setError('Vui lòng cấu hình API Key ở góc trên cùng bên phải trước khi sử dụng.');
-      return;
-    }
 
     setIsProcessing(true);
     setError('');
     setSuccess('');
-    setStatus('Đang gửi phần đang viết dở cho AI để sinh tiếp...');
-    setProgress(30);
+    setStatus('Đang kiểm tra các phần còn thiếu để AI sinh tiếp...');
+    setProgress(25);
 
     try {
-      const base64Files = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
-        if (f.name.toLowerCase().endsWith('.docx')) continue;
-
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.readAsDataURL(f);
-          reader.onload = () => {
-            const result = reader.result?.toString().split(',')[1];
-            if (result) resolve(result);
-            else reject(new Error('Không thể đọc dữ liệu file.'));
-          };
-          reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
-        });
-
-        base64Files.push({
-          base64: base64Data,
-          mimeType: f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
-        });
-      }
+      let appendedText = '';
+      let anyUnfinished = false;
 
       if (files.length === 1 && files[0].name.toLowerCase().endsWith('.docx')) {
          const file = files[0];
@@ -407,32 +420,88 @@ export default function StandardizeExamGenerator({ apiKey, model }: Props) {
            return '';
          };
          const parsedText = serializeNode(resultDoc.documentElement);
+         const chunks = splitWordTextIntoChunks(parsedText, 7000);
+         const parts: string[] = [];
+         let runningContext = resultText;
 
-         const res = await fetch('/api/convert-word', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ textContent: parsedText, parsingMode: 'standardize_exam', model: model || 'gemini-1.5-pro', apiKey, includeShortSolution, continueFromText: resultText })
-         });
-         if (!res.ok) throw new Error('Lỗi từ máy chủ API.');
-         const data = await res.json();
-         setResultText(prev => prev + '\n' + data.text);
-         if (data.isFinished === false) setIsAiFinished(false);
-         else setIsAiFinished(true);
+         for (let ci = 0; ci < chunks.length; ci++) {
+           setStatus(`Đang đối chiếu phần ${ci + 1}/${chunks.length} của file Word...`);
+           setProgress(25 + Math.round((ci / chunks.length) * 60));
+
+           const res = await fetch('/api/convert-word', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({
+               textContent: chunks[ci],
+               parsingMode: 'standardize_exam',
+               model: model || 'gemini-2.5-flash',
+               apiKey,
+               includeShortSolution,
+               continueFromText: buildContinueContextSummary(runningContext),
+             }),
+           });
+           if (!res.ok) {
+             const errData = await res.json().catch(() => ({}));
+             throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+           }
+           const data = await res.json();
+           if (data.isFinished === false) anyUnfinished = true;
+           const cleaned = String(data.text || '').replace(/KHONG_CO_NOI_DUNG_MOI/g, '').trim();
+           if (cleaned) {
+             parts.push(cleaned);
+             runningContext += '\n\n' + cleaned;
+           }
+         }
+         appendedText = parts.join('\n\n');
       } else {
-         const res = await fetch('/api/convert-pdf', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ files: base64Files, parsingMode: 'standardize_exam', model: model || 'gemini-1.5-pro', apiKey, includeShortSolution, continueFromText: resultText })
-         });
-         if (!res.ok) throw new Error('Lỗi từ máy chủ API.');
-         const data = await res.json();
-         setResultText(prev => prev + '\n' + data.text);
-         if (data.isFinished === false) setIsAiFinished(false);
-         else setIsAiFinished(true);
+         const batches = await buildPdfAndImageBatches(files, 2);
+         const parts: string[] = [];
+         let runningContext = resultText;
+
+         for (let bi = 0; bi < batches.length; bi++) {
+           const batch = batches[bi];
+           const rangeLabel =
+             batch.startPage === batch.endPage
+               ? `trang ${batch.startPage}/${batch.totalPages}`
+               : `trang ${batch.startPage}–${batch.endPage}/${batch.totalPages}`;
+           setStatus(`Đang kiểm tra và sinh tiếp ${rangeLabel}...`);
+           setProgress(25 + Math.round((bi / batches.length) * 60));
+
+           const res = await fetch('/api/convert-pdf', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({
+               files: batch.files,
+               parsingMode: 'standardize_exam',
+               model: model || 'gemini-2.5-flash',
+               apiKey,
+               includeShortSolution,
+               continueFromText: buildContinueContextSummary(runningContext),
+             }),
+           });
+           if (!res.ok) {
+             const errData = await res.json().catch(() => ({}));
+             throw new Error(errData.error || 'Lỗi từ máy chủ API.');
+           }
+           const data = await res.json();
+           if (data.isFinished === false) anyUnfinished = true;
+           const cleaned = String(data.text || '').replace(/KHONG_CO_NOI_DUNG_MOI/g, '').trim();
+           if (cleaned) {
+             parts.push(cleaned);
+             runningContext += '\n\n' + cleaned;
+           }
+         }
+         appendedText = parts.join('\n\n');
       }
 
+      if (appendedText.trim()) {
+        setResultText(prev => prev.trimEnd() + '\n\n' + appendedText.trim());
+        setSuccess('Đã tạo tiếp phần nội dung bị thiếu!');
+      } else {
+        setSuccess('AI xác nhận toàn bộ các câu hỏi trong tài liệu đã được sinh đầy đủ.');
+      }
+      setIsAiFinished(!anyUnfinished);
       setProgress(100);
-      setSuccess('Đã tạo tiếp phần nội dung bị thiếu!');
     } catch (err: any) {
       setError(err.message || 'Lỗi khi sinh tiếp nội dung.');
     } finally {

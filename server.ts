@@ -437,7 +437,7 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
       }
 
       if (continueFromText) {
-        prompt += `\n[YÊU CẦU ĐẶC BIỆT]: Đoạn văn bản trước đó bạn sinh ra bị thiếu. Dưới đây là phần văn bản cuối cùng bạn đã viết:\n"""\n${continueFromText.length > 2000 ? continueFromText.substring(continueFromText.length - 2000) : continueFromText}\n"""\nHãy ĐỌC KỸ phần cuối này và TIẾP TỤC sinh ra nội dung CÒN THIẾU ngay nối tiếp phần đó. TUYỆT ĐỐI KHÔNG viết lại những phần đã sinh ra, chỉ viết tiếp.\n`;
+        prompt += `\n[YÊU CẦU VIẾT TIẾP PHẦN CÒN THIẾU]: Dưới đây là thông tin phần văn bản đã sinh trước đó:\n"""\n${continueFromText.length > 3000 ? continueFromText.substring(continueFromText.length - 3000) : continueFromText}\n"""\nHãy ĐỌC KỸ, đối chiếu với tài liệu đính kèm và CHỈ sinh tiếp những câu hỏi / nội dung CÒN THIẾU chưa xuất hiện ở trên. TUYỆT ĐỐI KHÔNG lặp lại những câu đã sinh. Nếu toàn bộ nội dung trong phần tài liệu này đã được sinh đủ ở trên rồi, chỉ trả về đúng chuỗi: KHONG_CO_NOI_DUNG_MOI\n`;
       }
 
       if (parsingMode === "lesson_plan") {
@@ -684,7 +684,7 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
       }
 
       if (continueFromText) {
-        prompt += `\n[YÊU CẦU ĐẶC BIỆT]: Đoạn văn bản trước đó bạn sinh ra bị thiếu. Dưới đây là phần văn bản cuối cùng bạn đã viết:\n"""\n${continueFromText.length > 2000 ? continueFromText.substring(continueFromText.length - 2000) : continueFromText}\n"""\nHãy ĐỌC KỸ phần cuối này và TIẾP TỤC sinh ra nội dung CÒN THIẾU ngay nối tiếp phần đó. TUYỆT ĐỐI KHÔNG viết lại những phần đã sinh ra, chỉ viết tiếp.\n`;
+        prompt += `\n[YÊU CẦU VIẾT TIẾP PHẦN CÒN THIẾU]: Dưới đây là thông tin phần văn bản đã sinh trước đó:\n"""\n${continueFromText.length > 3000 ? continueFromText.substring(continueFromText.length - 3000) : continueFromText}\n"""\nHãy ĐỌC KỸ, đối chiếu với tài liệu đính kèm và CHỈ sinh tiếp những câu hỏi / nội dung CÒN THIẾU chưa xuất hiện ở trên. TUYỆT ĐỐI KHÔNG lặp lại những câu đã sinh. Nếu toàn bộ nội dung trong phần tài liệu này đã được sinh đủ ở trên rồi, chỉ trả về đúng chuỗi: KHONG_CO_NOI_DUNG_MOI\n`;
       }
 
       if (parsingMode === "matrix_exam") {

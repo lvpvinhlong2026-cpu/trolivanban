@@ -17,7 +17,6 @@ import {
   Crop,
 } from 'lucide-react';
 import JSZip from 'jszip';
-import { PDFDocument } from 'pdf-lib';
 import EditorToolbar from './EditorToolbar';
 import MarkdownEditor, { PendingClipImage } from './MarkdownEditor';
 import VisualCropModal from './VisualCropModal';
@@ -28,10 +27,16 @@ import {
   renderPdfPagesToCanvases,
   renderImageFileToCanvas,
   processExtractedImagesFromText,
-  uint8ArrayToBase64,
   ExtractedPdfImage,
 } from '../utils/pdfImageExtractor';
-import { callGeminiWithFilesDetailed, GeminiFileInput } from '../utils/gemini';
+import { callGeminiWithFilesDetailed } from '../utils/gemini';
+import {
+  buildPdfAndImageBatches,
+  splitWordTextIntoChunks,
+  buildContinueContextSummary,
+  OcrPageRangeInfo,
+  OcrBatch,
+} from '../utils/ocrChunkHelper';
 
 interface Props {
   apiKey: string;
@@ -51,12 +56,6 @@ VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
     * HÌNH RIÊNG: Mỗi câu hỏi có hình/đồ thị/bảng biến thiên riêng thì xuất 1 thẻ crop riêng ngay dưới câu đó; KHÔNG gộp hình của 2 câu khác nhau vào 1 thẻ.
     * HÌNH CHUNG: Nếu nhiều câu dùng chung 1 hình/đồ thị/bảng biến thiên (ví dụ đề dẫn "Dựa vào đồ thị sau trả lời câu 1, 2..."), chỉ xuất 1 thẻ crop duy nhất ở phần đề dẫn chung. Nếu 1 câu có nhiều hình con nằm ngang cạnh nhau (ví dụ 3 hình minh họa hoặc 4 đồ thị A,B,C,D), khoanh 1 thẻ bao trọn nhóm hình đó.
 - Nếu đầu vào (từ file Word) đã có sẵn thẻ ![Hình X](image_X), BẮT BUỘC giữ nguyên đúng thẻ đó ở đúng vị trí câu hỏi/đoạn văn tương ứng, không được xóa hay sửa tên thẻ.`;
-
-interface OcrPageRangeInfo {
-  startPage: number;
-  endPage: number;
-  totalPages: number;
-}
 
 function buildOcrPrompt(
   parsingMode: string,
@@ -105,174 +104,13 @@ Output sạch.`;
   }
 
   if (continueFromText) {
-    prompt += `\n[YÊU CẦU ĐẶC BIỆT]: Hãy viết tiếp ngay sau đoạn kết thúc trước đó:\n"""${continueFromText.slice(-1500)}"""\nChỉ viết tiếp phần còn thiếu, không lặp lại.`;
+    prompt += `\n\n[YÊU CẦU VIẾT TIẾP PHẦN CÒN THIẾU]:
+${buildContinueContextSummary(continueFromText)}
+Nhiệm vụ của bạn: Đối chiếu với tài liệu đính kèm và CHỈ viết tiếp phần nội dung / các câu hỏi CÒN THIẾU chưa xuất hiện trong phần đã sinh ở trên.
+- TUYỆT ĐỐI KHÔNG lặp lại các câu đã có ở trên.
+- Nếu tất cả nội dung trong phạm vi trang đính kèm ĐÃ ĐƯỢC SINH ĐỦ ở trên rồi, chỉ trả về đúng chuỗi: KHONG_CO_NOI_DUNG_MOI`;
   }
   return prompt;
-}
-
-function splitWordTextIntoChunks(text: string, maxChars = 7000): string[] {
-  const trimmed = text.trim();
-  if (trimmed.length <= maxChars) return [trimmed];
-
-  // Ưu tiên tách trước các mốc "Câu X" hoặc đoạn trống
-  const blocks = trimmed.split(/\n(?=(?:Câu|Bài)\s+\d+[\s:.\[])/i);
-  const chunks: string[] = [];
-  let current = '';
-
-  const pushPiece = (piece: string) => {
-    if (!piece) return;
-    if (current.length + piece.length + 1 <= maxChars) {
-      current = current ? `${current}\n${piece}` : piece;
-    } else {
-      if (current) chunks.push(current.trim());
-      if (piece.length <= maxChars) {
-        current = piece;
-      } else {
-        // Nếu 1 block vẫn quá dài, tách theo đoạn \n\n
-        const paras = piece.split(/\n\n+/);
-        current = '';
-        for (const p of paras) {
-          if (current.length + p.length + 2 <= maxChars) {
-            current = current ? `${current}\n\n${p}` : p;
-          } else {
-            if (current) chunks.push(current.trim());
-            current = p;
-          }
-        }
-      }
-    }
-  };
-
-  for (const b of blocks) {
-    pushPiece(b);
-  }
-  if (current.trim()) chunks.push(current.trim());
-  return chunks.length > 0 ? chunks : [trimmed];
-}
-
-interface OcrBatch {
-  files: GeminiFileInput[];
-  startPage: number;
-  endPage: number;
-  totalPages: number;
-}
-
-async function buildPdfAndImageBatches(fileList: File[], pagesPerBatch = 2): Promise<OcrBatch[]> {
-  const rawItems: Array<
-    | { kind: 'pdf-batch'; file: GeminiFileInput; pageCount: number }
-    | { kind: 'image'; file: GeminiFileInput }
-  > = [];
-
-  const fileToBase64 = (f: File) =>
-    new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(f);
-      reader.onload = () => {
-        const result = reader.result?.toString().split(',')[1];
-        if (result) resolve(result);
-        else reject(new Error('Không thể đọc dữ liệu file.'));
-      };
-      reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
-    });
-
-  let totalPages = 0;
-
-  for (const f of fileList) {
-    const lowerName = f.name.toLowerCase();
-    if (lowerName.endsWith('.docx')) {
-      throw new Error('Chế độ xử lý hàng loạt hiện tại chỉ hỗ trợ Ảnh và PDF, không hỗ trợ trộn file Word chung với Ảnh.');
-    }
-
-    if (lowerName.endsWith('.pdf') || f.type === 'application/pdf') {
-      const buf = await f.arrayBuffer();
-      try {
-        const srcDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
-        const numPages = srcDoc.getPageCount();
-        totalPages += numPages;
-
-        if (numPages <= pagesPerBatch) {
-          const b64 = uint8ArrayToBase64(new Uint8Array(buf));
-          rawItems.push({
-            kind: 'pdf-batch',
-            file: { base64: b64, mimeType: 'application/pdf' },
-            pageCount: numPages,
-          });
-        } else {
-          for (let start = 0; start < numPages; start += pagesPerBatch) {
-            const end = Math.min(start + pagesPerBatch, numPages);
-            const subDoc = await PDFDocument.create();
-            const indices = Array.from({ length: end - start }, (_, idx) => start + idx);
-            const copiedPages = await subDoc.copyPages(srcDoc, indices);
-            copiedPages.forEach(p => subDoc.addPage(p));
-            const subBytes = await subDoc.save();
-            rawItems.push({
-              kind: 'pdf-batch',
-              file: { base64: uint8ArrayToBase64(subBytes), mimeType: 'application/pdf' },
-              pageCount: indices.length,
-            });
-          }
-        }
-      } catch (pdfSplitErr) {
-        console.warn('Không thể tách trang PDF bằng pdf-lib, gửi nguyên file:', pdfSplitErr);
-        const b64 = await fileToBase64(f);
-        totalPages += 1;
-        rawItems.push({
-          kind: 'pdf-batch',
-          file: { base64: b64, mimeType: 'application/pdf' },
-          pageCount: 1,
-        });
-      }
-    } else {
-      const b64 = await fileToBase64(f);
-      totalPages += 1;
-      rawItems.push({
-        kind: 'image',
-        file: { base64: b64, mimeType: f.type || 'image/jpeg' },
-      });
-    }
-  }
-
-  const batches: OcrBatch[] = [];
-  let pageCursor = 1;
-  let pendingImages: GeminiFileInput[] = [];
-  let imageBatchStartPage = 1;
-
-  const flushImages = () => {
-    if (pendingImages.length === 0) return;
-    const count = pendingImages.length;
-    batches.push({
-      files: pendingImages,
-      startPage: imageBatchStartPage,
-      endPage: imageBatchStartPage + count - 1,
-      totalPages,
-    });
-    pendingImages = [];
-  };
-
-  for (const item of rawItems) {
-    if (item.kind === 'pdf-batch') {
-      flushImages();
-      batches.push({
-        files: [item.file],
-        startPage: pageCursor,
-        endPage: pageCursor + item.pageCount - 1,
-        totalPages,
-      });
-      pageCursor += item.pageCount;
-    } else {
-      if (pendingImages.length === 0) {
-        imageBatchStartPage = pageCursor;
-      }
-      pendingImages.push(item.file);
-      pageCursor += 1;
-      if (pendingImages.length >= pagesPerBatch) {
-        flushImages();
-      }
-    }
-  }
-  flushImages();
-
-  return batches;
 }
 
 export default function PdfConverter({ apiKey, model }: Props) {
@@ -1097,148 +935,176 @@ export default function PdfConverter({ apiKey, model }: Props) {
 
   const handleContinueConvert = async () => {
     if (files.length === 0 || !resultText) return;
-    if (!apiKey) {
-      setError('Vui lòng cấu hình API Key ở góc trên cùng bên phải trước khi sử dụng.');
-      return;
-    }
 
     setIsProcessing(true);
     setError('');
     setSuccess('');
-    setStatus('Đang gửi phần đang viết dở cho AI để sinh tiếp...');
-    setProgress(30);
+    setStatus('Đang kiểm tra các phần còn thiếu để AI sinh tiếp...');
+    setProgress(20);
 
     try {
-      const base64Files = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
-        if (f.name.toLowerCase().endsWith('.docx')) {
-           // Fallback for docx continue is not fully supported in this simple mode, but we pass empty files or skip it
-           continue;
-        }
+      let appendedRawText = '';
 
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.readAsDataURL(f);
-          reader.onload = () => {
-            const result = reader.result?.toString().split(',')[1];
-            if (result) resolve(result);
-            else reject(new Error('Không thể đọc dữ liệu file.'));
-          };
-          reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
-        });
-
-        base64Files.push({
-          base64: base64Data,
-          mimeType: f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
-        });
-      }
-
-      // If it's docx, we just call word api
       if (files.length === 1 && files[0].name.toLowerCase().endsWith('.docx')) {
-         // Re-extract text...
-         const file = files[0];
-         const zip = await JSZip.loadAsync(file);
-         const docXmlFile = zip.file('word/document.xml');
-         if (!docXmlFile) throw new Error('File Word không hợp lệ.');
-         const xmlString = await docXmlFile.async('string');
-         const parser = new DOMParser();
-         const xsltResponse = await fetch('/OMML2MML.XSL');
-         const xsltText = await xsltResponse.text();
-         const xmlDoc = parser.parseFromString(xmlString, "application/xml");
-         const xsltDoc = parser.parseFromString(xsltText, "application/xml");
-         const xsltProcessor = new XSLTProcessor();
-         xsltProcessor.importStylesheet(xsltDoc);
-         const resultDoc = xsltProcessor.transformToDocument(xmlDoc);
-         const serializeNode = (node: Node): string => {
-           if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
-           if (node.nodeType === Node.ELEMENT_NODE) {
-             const el = node as Element;
-             if (el.tagName.includes('mml:math') || el.tagName === 'math') {
-               return new XMLSerializer().serializeToString(el) + " ";
-             }
-             let childText = '';
-             for (let i = 0; i < el.childNodes.length; i++) childText += serializeNode(el.childNodes[i]);
-             if (el.tagName === 'w:p') return childText + '\n\n';
-             return childText;
-           }
-           return '';
-         };
-         const parsedText = serializeNode(resultDoc.documentElement);
+        const file = files[0];
+        const zip = await JSZip.loadAsync(file);
+        const docXmlFile = zip.file('word/document.xml');
+        if (!docXmlFile) throw new Error('File Word không hợp lệ.');
+        const xmlString = await docXmlFile.async('string');
+        const parser = new DOMParser();
+        const xsltResponse = await fetch('/OMML2MML.XSL');
+        const xsltText = await xsltResponse.text();
+        const xmlDoc = parser.parseFromString(xmlString, 'application/xml');
+        const xsltDoc = parser.parseFromString(xsltText, 'application/xml');
+        const xsltProcessor = new XSLTProcessor();
+        xsltProcessor.importStylesheet(xsltDoc);
+        const resultDoc = xsltProcessor.transformToDocument(xmlDoc);
+        const serializeNode = (node: Node): string => {
+          if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            const el = node as Element;
+            if (el.tagName.includes('mml:math') || el.tagName === 'math') {
+              return new XMLSerializer().serializeToString(el) + ' ';
+            }
+            let childText = '';
+            for (let i = 0; i < el.childNodes.length; i++) childText += serializeNode(el.childNodes[i]);
+            if (el.tagName === 'w:p') return childText + '\n\n';
+            return childText;
+          }
+          return '';
+        };
+        const parsedText = serializeNode(resultDoc.documentElement);
+        const chunks = splitWordTextIntoChunks(parsedText, 7000);
+        const accumulatedParts: string[] = [];
+        let runningContext = resultText;
 
-         let continuedRawText = '';
-           if (apiKey && apiKey.trim()) {
-             try {
-               const res = await callGeminiWithFilesDetailed(
-                 buildOcrPrompt(parsingMode, resultText) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
-                 [],
-                 { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
-               );
-               continuedRawText = res.text;
-             } catch (e) {
-               console.warn('Direct Word continue AI call failed, trying server:', e);
-             }
-           }
-         if (!continuedRawText) {
-           const res = await fetch('/api/convert-word', {
-             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify({ textContent: parsedText, parsingMode, model: model || 'gemini-2.0-flash', apiKey, continueFromText: resultText })
-           });
-           if (!res.ok) {
-             const errData = await res.json().catch(() => ({}));
-             throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
-           }
-           const data = await res.json();
-           continuedRawText = data.text;
-         }
-          const { processedText: continuedText, imageMap: continuedMap, extractedImages: continuedImages } =
-            processExtractedImagesFromText(continuedRawText, pageCanvasesRef.current, extractedImagesRef.current);
-          const mergedContinuedMap = { ...imageMapRef.current, ...continuedMap };
-          imageMapRef.current = mergedContinuedMap;
-          extractedImagesRef.current = continuedImages;
-          setResultText(prev => prev + '\n' + continuedText);
-          setImageMap(mergedContinuedMap);
-          setExtractedImages(continuedImages);
+        for (let ci = 0; ci < chunks.length; ci++) {
+          setStatus(`Đang đối chiếu phần ${ci + 1}/${chunks.length} của file Word...`);
+          setProgress(25 + Math.round((ci / chunks.length) * 60));
+
+          let chunkOut = '';
+          if (apiKey && apiKey.trim()) {
+            try {
+              const res = await callGeminiWithFilesDetailed(
+                buildOcrPrompt(parsingMode, runningContext) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + chunks[ci],
+                [],
+                { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
+              );
+              chunkOut = res.text;
+            } catch (e) {
+              console.warn('Direct Word continue AI call failed, trying server:', e);
+            }
+          }
+          if (!chunkOut) {
+            const res = await fetch('/api/convert-word', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                textContent: chunks[ci],
+                parsingMode,
+                model: model || 'gemini-2.0-flash',
+                apiKey,
+                continueFromText: runningContext,
+              }),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
+            }
+            const data = await res.json();
+            chunkOut = data.text || '';
+          }
+
+          const cleaned = chunkOut.replace(/KHONG_CO_NOI_DUNG_MOI/g, '').trim();
+          if (cleaned) {
+            accumulatedParts.push(cleaned);
+            runningContext += '\n\n' + cleaned;
+          }
+        }
+        appendedRawText = accumulatedParts.join('\n\n');
       } else {
-         let continuedRawText = '';
-         if (apiKey && apiKey.trim()) {
-           try {
-             const res = await callGeminiWithFilesDetailed(
-               buildOcrPrompt(parsingMode, resultText),
-               base64Files,
-               { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
-             );
-             continuedRawText = res.text;
-           } catch (e) {
-             console.warn('Direct PDF continue AI call failed, trying server:', e);
-           }
-         }
-         if (!continuedRawText) {
-           const res = await fetch('/api/convert-pdf', {
-             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify({ files: base64Files, parsingMode, model: model || 'gemini-2.0-flash', apiKey, continueFromText: resultText })
-           });
-           if (!res.ok) {
-             const errData = await res.json().catch(() => ({}));
-             throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
-           }
-           const data = await res.json();
-           continuedRawText = data.text;
-         }
-          const { processedText: continuedText, imageMap: continuedMap, extractedImages: continuedImages } =
-            processExtractedImagesFromText(continuedRawText, pageCanvasesRef.current, extractedImagesRef.current);
-          const mergedContinuedMap = { ...imageMapRef.current, ...continuedMap };
-          imageMapRef.current = mergedContinuedMap;
-          extractedImagesRef.current = continuedImages;
-          setResultText(prev => prev + '\n' + continuedText);
-          setImageMap(mergedContinuedMap);
-          setExtractedImages(continuedImages);
+        const batches = await buildPdfAndImageBatches(files, 2);
+        const accumulatedParts: string[] = [];
+        let runningContext = resultText;
+
+        for (let bi = 0; bi < batches.length; bi++) {
+          const batch = batches[bi];
+          const rangeInfo: OcrPageRangeInfo = {
+            startPage: batch.startPage,
+            endPage: batch.endPage,
+            totalPages: batch.totalPages,
+          };
+          const rangeLabel =
+            batch.startPage === batch.endPage
+              ? `trang ${batch.startPage}/${batch.totalPages}`
+              : `trang ${batch.startPage}–${batch.endPage}/${batch.totalPages}`;
+          setStatus(`Đang kiểm tra và sinh tiếp ${rangeLabel}...`);
+          setProgress(25 + Math.round((bi / batches.length) * 60));
+
+          const prompt = buildOcrPrompt(parsingMode, runningContext, rangeInfo);
+          let batchOut = '';
+
+          if (apiKey && apiKey.trim()) {
+            try {
+              const res = await callGeminiWithFilesDetailed(
+                prompt,
+                batch.files,
+                { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
+              );
+              batchOut = res.text;
+            } catch (e) {
+              console.warn('Direct PDF continue AI call failed, trying server:', e);
+            }
+          }
+          if (!batchOut) {
+            const res = await fetch('/api/convert-pdf', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                files: batch.files,
+                parsingMode,
+                customPrompt: prompt,
+                model: model || 'gemini-2.0-flash',
+                apiKey,
+                continueFromText: runningContext,
+              }),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.error || 'Không thể tạo tiếp nội dung. Vui lòng thử lại sau.');
+            }
+            const data = await res.json();
+            batchOut = data.text || '';
+          }
+
+          const cleaned = batchOut.replace(/KHONG_CO_NOI_DUNG_MOI/g, '').trim();
+          if (cleaned) {
+            accumulatedParts.push(cleaned);
+            runningContext += '\n\n' + cleaned;
+          }
+        }
+        appendedRawText = accumulatedParts.join('\n\n');
       }
+
+      if (!appendedRawText.trim()) {
+        setProgress(100);
+        setStatus('AI xác nhận toàn bộ nội dung trong file đã được bóc tách đầy đủ.');
+        setSuccess('Không phát hiện câu hỏi còn thiếu — nội dung hiện tại đã đầy đủ so với tài liệu gốc.');
+        return;
+      }
+
+      const { processedText: continuedText, imageMap: continuedMap, extractedImages: continuedImages } =
+        processExtractedImagesFromText(appendedRawText, pageCanvasesRef.current, extractedImagesRef.current);
+      const mergedContinuedMap = { ...continuedMap, ...imageMapRef.current };
+      imageMapRef.current = mergedContinuedMap;
+      extractedImagesRef.current = continuedImages;
+      setResultText(prev => prev.trimEnd() + '\n\n' + continuedText.trim());
+      setImageMap(mergedContinuedMap);
+      setExtractedImages(continuedImages);
 
       setProgress(100);
-      setSuccess('Đã tạo tiếp phần nội dung bị thiếu!');
+      setStatus('Đã nối thêm phần nội dung còn thiếu!');
+      setSuccess('Đã tạo tiếp phần nội dung bị thiếu thành công!');
     } catch (err: any) {
       setError(err.message || 'Lỗi khi sinh tiếp nội dung.');
     } finally {
@@ -1307,10 +1173,12 @@ export default function PdfConverter({ apiKey, model }: Props) {
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto w-full mb-4 space-y-5">
+      <div className="max-w-3xl mx-auto w-full mb-3 space-y-3">
         <div
-          className={`border-2 border-dashed rounded-3xl p-8 text-center transition-all flex flex-col justify-center items-center min-h-[220px] ${
-            files.length > 0 ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/20' : 'border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/50'
+          className={`border-2 border-dashed rounded-2xl transition-all flex flex-col justify-center items-center ${
+            files.length > 0
+              ? 'p-3.5 border-teal-500 bg-teal-50/50 dark:bg-teal-900/20'
+              : 'p-5 min-h-[124px] text-center border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/50'
           }`}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
@@ -1325,33 +1193,35 @@ export default function PdfConverter({ apiKey, model }: Props) {
           />
 
           {files.length === 0 ? (
-            <div className="flex flex-col items-center justify-center cursor-pointer w-full h-full py-4" onClick={() => fileInputRef.current?.click()}>
-              <div className="w-16 h-16 bg-teal-100 dark:bg-teal-900/40 text-teal-600 rounded-full flex items-center justify-center mb-4">
-                <Upload size={28} />
+            <div className="flex flex-col items-center justify-center cursor-pointer w-full py-1" onClick={() => fileInputRef.current?.click()}>
+              <div className="w-11 h-11 bg-teal-100 dark:bg-teal-900/40 text-teal-600 rounded-full flex items-center justify-center mb-2.5">
+                <Upload size={22} />
               </div>
-              <h3 className="text-lg font-bold text-slate-700 dark:text-slate-200">Kéo thả các file PDF, Word hoặc Ảnh vào đây</h3>
-              <p className="text-slate-400 text-sm mt-1">Hỗ trợ tải lên nhiều file ảnh cùng lúc</p>
+              <h3 className="text-sm sm:text-base font-bold text-slate-700 dark:text-slate-200">Kéo thả các file PDF, Word hoặc Ảnh vào đây</h3>
+              <p className="text-slate-400 text-xs mt-0.5">Hỗ trợ tải lên nhiều file ảnh cùng lúc</p>
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center w-full py-2">
-              <div className="flex flex-wrap gap-2 justify-center mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
+              <div className="flex flex-wrap items-center gap-2">
                 {files.slice(0, 3).map((f, i) => (
-                  <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm shadow-sm">
-                    <FileText size={14} className="text-teal-600" />
-                    <span className="truncate max-w-[120px] text-slate-700 dark:text-slate-300 font-medium">{f.name}</span>
+                  <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-xs shadow-xs">
+                    <FileText size={13} className="text-teal-600 shrink-0" />
+                    <span className="truncate max-w-[160px] text-slate-700 dark:text-slate-300 font-medium">{f.name}</span>
                   </div>
                 ))}
                 {files.length > 3 && (
-                  <div className="flex items-center justify-center px-3 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-sm text-slate-600 dark:text-slate-300 font-medium shadow-sm">
+                  <div className="flex items-center justify-center px-2.5 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs text-slate-600 dark:text-slate-300 font-medium">
                     +{files.length - 3} file khác
                   </div>
                 )}
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 ml-1">
+                  ({files.length} file)
+                </span>
               </div>
-              <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Đã chọn {files.length} file</h3>
 
               <button
                 onClick={handleReset}
-                className="mt-4 text-xs font-semibold text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                className="text-xs font-semibold text-slate-500 hover:text-red-500 transition-colors cursor-pointer px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
                 disabled={isProcessing}
               >
                 Huỷ bỏ / Chọn file khác
