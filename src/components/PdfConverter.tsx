@@ -830,8 +830,25 @@ export default function PdfConverter({ apiKey, model }: Props) {
         setStatus('Đang đọc và chia nhỏ trang tài liệu để tránh sót câu...');
         setProgress(25);
 
-        const batches = await buildPdfAndImageBatches(files, 2);
+        const batches = await buildPdfAndImageBatches(files, 1);
         const batchResults: string[] = [];
+
+        // Nếu một trang PDF tách ra quá nặng (> 3.5MB base64), chuyển sang dùng ảnh JPEG đã render để gửi siêu nhanh
+        const optimizeBatchFiles = (batch: OcrBatch) => {
+          return batch.files.map((f, idx) => {
+            if (f.mimeType === 'application/pdf' && f.base64.length > 3_500_000) {
+              const canvas = currentCanvases[batch.startPage - 1 + idx];
+              if (canvas) {
+                const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+                const b64 = jpegUrl.split(',')[1];
+                if (b64) {
+                  return { base64: b64, mimeType: 'image/jpeg' };
+                }
+              }
+            }
+            return f;
+          });
+        };
 
         const callFilesBatch = async (batch: OcrBatch, continueText?: string) => {
           const rangeInfo: OcrPageRangeInfo = {
@@ -839,12 +856,13 @@ export default function PdfConverter({ apiKey, model }: Props) {
             endPage: batch.endPage,
             totalPages: batch.totalPages,
           };
+          const payloadFiles = optimizeBatchFiles(batch);
 
           if (apiKey && apiKey.trim()) {
             try {
               return await callGeminiWithFilesDetailed(
                 buildOcrPrompt(parsingMode, continueText, rangeInfo),
-                batch.files,
+                payloadFiles,
                 { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
               );
             } catch (directErr: any) {
@@ -856,7 +874,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              files: batch.files,
+              files: payloadFiles,
               parsingMode: parsingMode,
               customPrompt: buildOcrPrompt(parsingMode, continueText, rangeInfo),
               model: model || 'gemini-2.0-flash',
@@ -889,7 +907,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
               : `trang ${batch.startPage}–${batch.endPage}/${batch.totalPages}`;
           setStatus(
             batches.length > 1
-              ? `Đang OCR ${rangeLabel} (lô ${bi + 1}/${batches.length})...`
+              ? `Đang OCR ${rangeLabel}...`
               : 'Đang gửi dữ liệu đến AI siêu tốc...'
           );
           setProgress(30 + Math.round((bi / batches.length) * 48));
@@ -905,6 +923,16 @@ export default function PdfConverter({ apiKey, model }: Props) {
             acc += '\n' + batchRes.text;
           }
           batchResults.push(acc.trim());
+
+          // Cập nhật kết quả dần từng trang để người dùng thấy tiến độ ngay
+          const partialText = batchResults.filter(Boolean).join('\n\n');
+          if (partialText) {
+            setResultText(partialText);
+          }
+
+          if (bi < batches.length - 1) {
+            await new Promise(r => setTimeout(r, 350));
+          }
         }
 
         extractedText = batchResults.filter(Boolean).join('\n\n');
