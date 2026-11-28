@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 import EditorToolbar from './EditorToolbar';
-import MarkdownEditor, { PendingClipImage } from './MarkdownEditor';
+import MarkdownEditor, { PendingClipImage, MarkdownEditorHandle } from './MarkdownEditor';
 import VisualCropModal from './VisualCropModal';
 import SideBySidePageViewer from './SideBySidePageViewer';
 import { downloadDocxFile, DocxFormattingOptions } from '../utils/docxEquationGenerator';
@@ -167,6 +167,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
   const extractedImagesRef = useRef<ExtractedPdfImage[]>([]);
   const imageMapRef = useRef<Record<string, string>>({});
   const manualImageInputRef = useRef<HTMLInputElement>(null);
+  const markdownEditorRef = useRef<MarkdownEditorHandle>(null);
 
   const preparePageCanvasesAndImages = async (fileList: File[]) => {
     setIsExtractingImages(true);
@@ -1328,12 +1329,17 @@ export default function PdfConverter({ apiKey, model }: Props) {
                 hasPendingImage={Boolean(pendingClipImage)}
                 onPastePendingImage={() => {
                   if (!pendingClipImage) return;
-                  const tag = `\n\n![${pendingClipImage.label}](${pendingClipImage.id})\n\n`;
-                  setResultText((prev) => (prev ? prev.trimEnd() + tag : tag.trimStart()));
-                  setPendingClipImage(null);
+                  if (markdownEditorRef.current) {
+                    markdownEditorRef.current.pastePendingAtSelection();
+                  } else {
+                    const tag = `\n\n![${pendingClipImage.label}](${pendingClipImage.id})\n\n`;
+                    setResultText((prev) => (prev ? prev.trimEnd() + tag : tag.trimStart()));
+                    setPendingClipImage(null);
+                  }
                 }}
               />
               <MarkdownEditor
+                ref={markdownEditorRef}
                 text={resultText}
                 setText={setResultText}
                 imageMap={imageMap}

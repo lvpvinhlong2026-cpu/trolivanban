@@ -735,6 +735,27 @@ function parseSingleLineFourChoices(line: string): ChoiceItem[] | null {
   ];
 }
 
+/**
+ * Estimate visual character width of a choice text (including LaTeX math content)
+ * so 4-col / 2-col / 1-col auto-layout accurately avoids mid-formula wrapping.
+ */
+function estimateChoiceVisualWidth(text: string): number {
+  const cleaned = text.replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]*?)\$|\\\(([\s\S]*?)\\\)/g, (_m, g1, g2, g3) => {
+    let expr = (g1 ?? g2 ?? g3 ?? '') as string;
+    // Fractions take max(num, den) horizontally rather than num + den
+    expr = expr.replace(/\\(?:d|t)?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_f, num: string, den: string) => {
+      return num.length >= den.length ? num : den;
+    });
+    // Strip LaTeX command names & braces, keeping visible symbols/operators
+    expr = expr
+      .replace(/\\(?:left|right|displaystyle|textstyle|scriptstyle|vec|overrightarrow|overline|mathbf|mathrm|text)\b/g, '')
+      .replace(/\\[a-zA-Z]+/g, 'X')
+      .replace(/[{}\^_]/g, '');
+    return expr.replace(/\s+/g, '');
+  });
+  return cleaned.replace(/\s+/g, ' ').trim().length;
+}
+
 function createChoiceTableOrParagraphs(
   choices: ChoiceItem[],
   choiceLayout: 'auto' | 'two_columns' | 'one_column' | 'keep',
@@ -756,12 +777,16 @@ function createChoiceTableOrParagraphs(
     );
   }
 
-  // Calculate approximate visual length (ignoring latex markers)
-  const maxLen = Math.max(...choices.map(c => c.text.replace(/\$[^$]*\$/g, 'XXXX').length));
+  // Scale thresholds gently based on font size (baseline: 13pt => 26 half-pts)
+  const fontScale = 26 / Math.max(16, baseFontSize);
+  const fourColLimit = Math.round(14 * fontScale);
+  const twoColLimit = Math.round(34 * fontScale);
+  const maxLen = Math.max(...choices.map(c => estimateChoiceVisualWidth(c.text)));
 
-  const shouldFourCols = choiceLayout === 'auto' ? maxLen <= 20 : false;
+  const shouldFourCols = choiceLayout === 'auto' ? maxLen <= fourColLimit : false;
   const shouldTwoCols =
-    choiceLayout === 'two_columns' || (choiceLayout === 'auto' && maxLen > 20 && maxLen <= 55);
+    choiceLayout === 'two_columns' ||
+    (choiceLayout === 'auto' && maxLen > fourColLimit && maxLen <= twoColLimit);
 
   if (shouldFourCols) {
     return [

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from 'react';
 import MathJaxRenderer from './MathJaxRenderer';
 import { Eye, Edit3, ClipboardPaste, X } from 'lucide-react';
 
@@ -6,6 +6,10 @@ export interface PendingClipImage {
   id: string;
   label: string;
   dataUrl: string;
+}
+
+export interface MarkdownEditorHandle {
+  pastePendingAtSelection: () => void;
 }
 
 interface Props {
@@ -27,12 +31,22 @@ interface ContextMenuState {
   targetLabel?: string;
 }
 
+function stripMarkdownAndLatexForMatch(s: string): string {
+  return s
+    .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    .replace(/\$[^$\n]*?\$/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/[*_`#>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 function findInsertIndexForPreviewClick(
   target: HTMLElement,
   container: HTMLElement,
   sourceText: string
 ): { index: number; label?: string } {
-  // Find the .block-math-container inside previewRef, then the direct block child
   const mathRoot = (container.querySelector('.block-math-container') as HTMLElement) || container;
   let blockEl: HTMLElement | null = target;
   while (blockEl && blockEl.parentElement && blockEl.parentElement !== mathRoot && blockEl !== mathRoot) {
@@ -53,20 +67,19 @@ function findInsertIndexForPreviewClick(
     probe = probe.previousElementSibling;
   }
 
-  // Determine search range in sourceText (scoped to that Câu X if found)
   let rangeStart = 0;
   let rangeEnd = sourceText.length;
   let qLabel = '';
 
   if (qNumMatch) {
     qLabel = qNumMatch[1];
-    const qRegex = new RegExp(`(^|\\n)(?:\\*\\*|#+\\s*)?${qLabel.replace(/\s+/g, '\\s+')}\\b`, 'i');
+    const qRegex = new RegExp(`(^|\\n)\\s*(?:\\*\\*|#+\\s*)?${qLabel.replace(/\s+/g, '\\s+')}\\b`, 'i');
     const m = sourceText.match(qRegex);
     if (m && m.index !== undefined) {
-      rangeStart = m.index + m[0].length;
-      const rest = sourceText.slice(rangeStart);
+      rangeStart = m.index + (m[1] ? m[1].length : 0);
+      const rest = sourceText.slice(rangeStart + qLabel.length);
       const nextQ = rest.match(/\n\s*(?:\*\*|#+\s*)?(?:Câu|Bài)\s+\d+\b/i);
-      rangeEnd = nextQ && nextQ.index !== undefined ? rangeStart + nextQ.index : sourceText.length;
+      rangeEnd = nextQ && nextQ.index !== undefined ? rangeStart + qLabel.length + nextQ.index : sourceText.length;
     }
   }
 
@@ -74,7 +87,7 @@ function findInsertIndexForPreviewClick(
   const clickedText = (blockEl?.textContent || '').replace(/\s+/g, ' ').trim();
 
   if (clickedText) {
-    // Match option prefix (A., B., C., D., Lời giải:) or plain words inside scopedText
+    // 1. Match option prefix (A., B., C., D., Lời giải:)
     const optMatch = clickedText.match(/^([A-D]\.|Lời giải:)/i);
     if (optMatch) {
       const optRegex = new RegExp(`(^|\\n)\\s*(?:\\*\\*)?${optMatch[1].replace('.', '\\.')}`, 'i');
@@ -89,17 +102,35 @@ function findInsertIndexForPreviewClick(
       }
     }
 
-    // Try matching clean non-math words from the clicked block
-    const cleanWords = clickedText
-      .split(' ')
-      .filter((w) => w.length >= 2 && !/[\\${}^_=+\-*/()[\]]/.test(w));
-    const snippet = cleanWords.slice(0, 4).join(' ');
-    if (snippet.length >= 4) {
-      const pos = scopedText.indexOf(snippet);
-      if (pos >= 0) {
-        const lineEnd = sourceText.indexOf('\n', rangeStart + pos);
+    // 2. Fuzzy line matching inside scopedText (ignores $...$ and markdown bold/italic)
+    const clickedNorm = stripMarkdownAndLatexForMatch(clickedText);
+    const clickedWords = clickedNorm.split(' ').filter((w) => w.length >= 2);
+    if (clickedWords.length > 0) {
+      const lines = scopedText.split('\n');
+      let offset = 0;
+      let bestScore = 0;
+      let bestLineEnd = -1;
+
+      for (const ln of lines) {
+        const lineEndAbs = rangeStart + offset + ln.length;
+        offset += ln.length + 1;
+        const lnNorm = stripMarkdownAndLatexForMatch(ln);
+        if (!lnNorm) continue;
+
+        let hits = 0;
+        for (const w of clickedWords) {
+          if (lnNorm.includes(w)) hits++;
+        }
+        const score = hits / clickedWords.length;
+        if (hits >= 2 && score > bestScore) {
+          bestScore = score;
+          bestLineEnd = lineEndAbs;
+        }
+      }
+
+      if (bestLineEnd >= 0) {
         return {
-          index: lineEnd >= 0 ? lineEnd : rangeEnd,
+          index: bestLineEnd,
           label: qLabel ? `trong ${qLabel}` : 'vị trí vừa bấm',
         };
       }
@@ -113,7 +144,7 @@ function findInsertIndexForPreviewClick(
   return { index: sourceText.length, label: 'cuối bài' };
 }
 
-export default function MarkdownEditor({
+const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({
   text,
   setText,
   placeholder = "Đang chờ kết quả...",
@@ -123,7 +154,7 @@ export default function MarkdownEditor({
   pendingClipImage,
   onClearPendingClip,
   onRegisterClipboardImage,
-}: Props) {
+}: Props, ref) {
   const [isPreview, setIsPreview] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [selectedPreviewPos, setSelectedPreviewPos] = useState<{ index: number; label: string } | null>(null);
@@ -216,6 +247,15 @@ export default function MarkdownEditor({
     if (!pendingClipImage) return;
     insertTagAt(pendingClipImage.id, pendingClipImage.label, insertIndex);
   };
+
+  useImperativeHandle(ref, () => ({
+    pastePendingAtSelection: () => {
+      const activeIdx = isPreview
+        ? (selectedPreviewPos?.index ?? text.length)
+        : (textareaRef.current?.selectionStart ?? cursorPosRef.current);
+      insertImageAt(activeIdx);
+    },
+  }));
 
   const pasteFromSystemClipboardAt = async (insertIndex: number | null) => {
     try {
@@ -378,6 +418,11 @@ export default function MarkdownEditor({
         >
           <Eye size={14} /> Xem trước (Chuẩn Toán Học)
         </button>
+        {isPreview && selectedPreviewPos && (
+          <span className="ml-auto text-[11px] font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 px-2 py-0.5 rounded-md truncate max-w-[220px]">
+            Vị trí chọn: {selectedPreviewPos.label}
+          </span>
+        )}
       </div>
 
       {/* Pending clipped image quick-paste bar */}
@@ -520,4 +565,6 @@ export default function MarkdownEditor({
       )}
     </div>
   );
-}
+});
+
+export default MarkdownEditor;
