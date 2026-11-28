@@ -1231,11 +1231,11 @@ export default function PdfConverter({ apiKey, model }: Props) {
           )}
         </div>
 
-        <div className="flex items-center justify-center gap-3 max-w-md mx-auto pt-2">
+        <div className="flex items-center justify-center max-w-md mx-auto pt-1">
           <button
             onClick={resultText ? handleContinueConvert : handleConvert}
             disabled={files.length === 0 || isProcessing}
-            className={`flex-1 flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm transition-all shadow-lg shadow-teal-500/20 ${
+            className={`w-full flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm transition-all shadow-lg shadow-teal-500/20 ${
               files.length === 0 || isProcessing
                 ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-slate-700 dark:text-slate-500 shadow-none'
                 : 'bg-teal-600 text-white hover:bg-teal-700 hover:shadow-teal-500/40 hover:-translate-y-0.5'
@@ -1251,16 +1251,6 @@ export default function PdfConverter({ apiKey, model }: Props) {
             ) : (
               'Bắt Đầu Trích Xuất'
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleReset}
-            className="flex items-center justify-center gap-1.5 px-4 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 font-bold rounded-2xl border border-slate-200 dark:border-slate-700 transition cursor-pointer active:scale-95 shrink-0 shadow-xs"
-            title="Xóa làm lại - Bắt đầu lại từ đầu"
-          >
-            <RotateCcw size={16} />
-            <span className="hidden sm:inline text-xs">Xóa làm lại</span>
           </button>
         </div>
       </div>
@@ -1372,49 +1362,10 @@ export default function PdfConverter({ apiKey, model }: Props) {
             </div>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-900/50 px-6 py-4 border-t border-slate-200 dark:border-slate-700 flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="bg-slate-50 dark:bg-slate-900/50 px-6 py-3 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Bạn có thể nhìn đề bài gốc ở cột bên trái để dò lỗi và sửa nội dung kết quả ở cột bên phải.
+              Bạn có thể nhìn đề bài gốc ở cột bên trái để dò lỗi, kéo cắt hình trực tiếp và dùng thanh công cụ phía trên để <strong>Định dạng Word</strong> hoặc <strong>Xuất file Word (.docx)</strong>.
             </p>
-            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-              <button
-                type="button"
-                onClick={handleReset}
-                className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700 transition cursor-pointer"
-                title="Xóa làm lại - Bắt đầu lại từ đầu"
-              >
-                <RotateCcw size={14} />
-                <span>Xóa làm lại</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleOpenCrop()}
-                className="flex items-center gap-1.5 px-4 py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:hover:bg-teal-900/60 dark:text-teal-300 font-bold text-xs rounded-xl border border-teal-200 dark:border-teal-700 transition cursor-pointer shadow-xs"
-                title="Mở công cụ cắt đồ thị/hình ảnh từ tài liệu"
-              >
-                <Crop size={15} />
-                <span>Cắt ảnh từ PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowWordSettings(true)}
-                className="flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-300 dark:border-slate-600 transition cursor-pointer shadow-xs hover:border-teal-500"
-                title="Tùy chỉnh phông chữ, cỡ chữ, căn lề và bố cục đáp án file Word"
-              >
-                <Settings size={15} className="text-teal-600 dark:text-teal-400" />
-                <span>Định dạng Word</span>
-              </button>
-
-              <button
-                onClick={handleDownloadWord}
-                className="flex items-center gap-2 px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-green-500/20 hover:-translate-y-0.5 cursor-pointer"
-              >
-                <Download size={18} />
-                Lưu thành file Word (.docx)
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -693,18 +693,6 @@ export default function PdfSplitter() {
             </h3>
 
             <div className="flex items-center gap-2">
-              {extractedResults.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                  title="Xóa làm lại"
-                >
-                  <RotateCcw size={14} />
-                  <span>Làm lại</span>
-                </button>
-              )}
-
               {extractedResults.length > 1 && (
                 <button
                   onClick={downloadAllResults}

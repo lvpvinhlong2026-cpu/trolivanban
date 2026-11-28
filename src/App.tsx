@@ -213,8 +213,6 @@ export default function App() {
       handleSelectTab('prompt_concept');
     } else if (cat === 'visual' && activeTab !== 'mindmap' && activeTab !== 'infographic' && activeTab !== 'video_merge') {
       handleSelectTab('mindmap');
-    } else if (cat === 'space_3d' && activeTab !== 'space_3d' && activeTab !== 'simulation') {
-      handleSelectTab('space_3d');
     } else if (cat === 'help' && activeTab !== 'guide') {
       handleSelectTab('guide');
     }
