@@ -128,7 +128,10 @@ async function startServer() {
               const response = await client.models.generateContent({
                 model: modelName,
                 contents,
-                config: { temperature, maxOutputTokens: 8192 }
+                config: {
+                  temperature,
+                  maxOutputTokens: /gemini-(1\.5|2\.0)/i.test(modelName) ? 8192 : 32768
+                }
               });
               if (response && response.text) {
                 const textValue = typeof (response as any).text === "function"

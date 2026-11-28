@@ -17,6 +17,7 @@ import {
   Crop,
 } from 'lucide-react';
 import JSZip from 'jszip';
+import { PDFDocument } from 'pdf-lib';
 import EditorToolbar from './EditorToolbar';
 import MarkdownEditor, { PendingClipImage } from './MarkdownEditor';
 import VisualCropModal from './VisualCropModal';
@@ -27,9 +28,10 @@ import {
   renderPdfPagesToCanvases,
   renderImageFileToCanvas,
   processExtractedImagesFromText,
+  uint8ArrayToBase64,
   ExtractedPdfImage,
 } from '../utils/pdfImageExtractor';
-import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
+import { callGeminiWithFilesDetailed, GeminiFileInput } from '../utils/gemini';
 
 interface Props {
   apiKey: string;
@@ -50,7 +52,17 @@ VỀ HÌNH ẢNH, ĐỒ THỊ, HÌNH VẼ & BẢNG BIẾN THIÊN (BẮT BUỘC):
     * HÌNH CHUNG: Nếu nhiều câu dùng chung 1 hình/đồ thị/bảng biến thiên (ví dụ đề dẫn "Dựa vào đồ thị sau trả lời câu 1, 2..."), chỉ xuất 1 thẻ crop duy nhất ở phần đề dẫn chung. Nếu 1 câu có nhiều hình con nằm ngang cạnh nhau (ví dụ 3 hình minh họa hoặc 4 đồ thị A,B,C,D), khoanh 1 thẻ bao trọn nhóm hình đó.
 - Nếu đầu vào (từ file Word) đã có sẵn thẻ ![Hình X](image_X), BẮT BUỘC giữ nguyên đúng thẻ đó ở đúng vị trí câu hỏi/đoạn văn tương ứng, không được xóa hay sửa tên thẻ.`;
 
-function buildOcrPrompt(parsingMode: string, continueFromText?: string) {
+interface OcrPageRangeInfo {
+  startPage: number;
+  endPage: number;
+  totalPages: number;
+}
+
+function buildOcrPrompt(
+  parsingMode: string,
+  continueFromText?: string,
+  pageRangeInfo?: OcrPageRangeInfo
+) {
   let prompt = '';
   if (parsingMode === 'normal') {
     prompt = `Bạn là một chuyên gia OCR Toán học. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung văn bản và công thức từ hình ảnh/tài liệu được cung cấp.
@@ -60,11 +72,11 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU ĐỂ HỆ THỐNG XỬ LÝ (NẾU
    - Mở đầu mỗi câu hỏi PHẢI là "Câu X:" (Ví dụ: Câu 1:, Câu 2:).
    - 4 đáp án bắt buộc phải bắt đầu bằng "A.", "B.", "C.", "D." và nằm trên các dòng riêng biệt.
    - Nếu có lời giải chi tiết, phải bắt đầu bằng cụm từ "Lời giải:" ở dòng mới.
-3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. Không tự ý cắt bớt chữ.
+3. Về Cấu trúc Văn bản: Giữ nguyên các đoạn văn. TUYỆT ĐỐI KHÔNG tự ý cắt bớt chữ, KHÔNG tóm tắt, KHÔNG bỏ sót bất kỳ câu hỏi hay dòng nào.
 4. ${IMAGE_EXTRACTION_GUIDE}
 5. Output "Sạch": KHÔNG thêm bất kỳ câu giao tiếp nào. CHỈ trả về đúng nội dung đã bóc tách.`;
   } else if (parsingMode === 'tag_questions') {
-    prompt = `Bạn là một chuyên gia OCR và phân tích dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách nội dung văn bản và TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho các câu hỏi trắc nghiệm và câu đúng/sai từ hình ảnh/tài liệu được cung cấp.
+    prompt = `Bạn là một chuyên gia OCR và phân tích dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung văn bản và TỰ ĐỘNG GẮN THẺ mức độ nhận thức ([B], [H], [VD]) cho TẤT CẢ các câu hỏi trắc nghiệm và câu đúng/sai từ hình ảnh/tài liệu được cung cấp. Không được bỏ sót bất kỳ câu nào.
 BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU:
 1. Chuyển TẤT CẢ biểu thức toán học sang LaTeX chuẩn ($...$ và $$...$$).
 2. Mở đầu câu trắc nghiệm PHẢI có thẻ: "Câu 1 [B]:", "Câu 2 [H]:", "Câu 3 [VD]:". Đối với Đúng/Sai: "a) [B]...", "b) [H]...".
@@ -72,16 +84,195 @@ BẮT BUỘC TUÂN THỦ CÁC QUY ĐỊNH SAU:
 4. ${IMAGE_EXTRACTION_GUIDE}
 5. Output "Sạch": KHÔNG thêm lời giao tiếp nào.`;
   } else {
-    prompt = `Bạn là chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách toàn bộ nội dung đề thi trắc nghiệm từ tài liệu được cung cấp sang mã LaTeX chuẩn.
+    prompt = `Bạn là chuyên gia bóc tách dữ liệu giáo dục. Nhiệm vụ của bạn là bóc tách ĐẦY ĐỦ 100% toàn bộ nội dung đề thi trắc nghiệm từ tài liệu được cung cấp sang mã LaTeX chuẩn. Không được bỏ sót hay tóm tắt bất kỳ câu nào.
 Mở đầu mỗi câu: "Câu X:". 4 đáp án A, B, C, D trên dòng riêng. Tuyệt đối không tự ý giải bài.
 ${IMAGE_EXTRACTION_GUIDE}
 Output sạch.`;
+  }
+
+  if (pageRangeInfo && pageRangeInfo.totalPages > 0) {
+    const pageListText =
+      pageRangeInfo.startPage === pageRangeInfo.endPage
+        ? `trang ${pageRangeInfo.startPage}`
+        : `các trang từ ${pageRangeInfo.startPage} đến ${pageRangeInfo.endPage}`;
+    prompt += `\n\n[PHẠM VI TRANG ĐANG XỬ LÝ]: Tài liệu đính kèm trong lần gọi này là ${pageListText} (trên tổng số ${pageRangeInfo.totalPages} trang của cả bộ tài liệu).
+- BẮT BUỘC bóc tách ĐẦY ĐỦ 100% mọi câu hỏi, đáp án, văn bản và lời giải (nếu có) xuất hiện trong ${pageListText}. KHÔNG dừng giữa chừng.
+- Khi chèn thẻ hình ảnh ![Hình X](crop:page,ymin,xmin,ymax,xmax), giá trị \`page\` BẮT BUỘC phải dùng đúng số trang thực tế của tài liệu gốc (ví dụ: trang đầu tiên trong phần đính kèm này là \`page = ${pageRangeInfo.startPage}\`${
+      pageRangeInfo.endPage > pageRangeInfo.startPage
+        ? `, trang thứ hai là \`page = ${pageRangeInfo.startPage + 1}\``
+        : ''
+    }).`;
   }
 
   if (continueFromText) {
     prompt += `\n[YÊU CẦU ĐẶC BIỆT]: Hãy viết tiếp ngay sau đoạn kết thúc trước đó:\n"""${continueFromText.slice(-1500)}"""\nChỉ viết tiếp phần còn thiếu, không lặp lại.`;
   }
   return prompt;
+}
+
+function splitWordTextIntoChunks(text: string, maxChars = 7000): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return [trimmed];
+
+  // Ưu tiên tách trước các mốc "Câu X" hoặc đoạn trống
+  const blocks = trimmed.split(/\n(?=(?:Câu|Bài)\s+\d+[\s:.\[])/i);
+  const chunks: string[] = [];
+  let current = '';
+
+  const pushPiece = (piece: string) => {
+    if (!piece) return;
+    if (current.length + piece.length + 1 <= maxChars) {
+      current = current ? `${current}\n${piece}` : piece;
+    } else {
+      if (current) chunks.push(current.trim());
+      if (piece.length <= maxChars) {
+        current = piece;
+      } else {
+        // Nếu 1 block vẫn quá dài, tách theo đoạn \n\n
+        const paras = piece.split(/\n\n+/);
+        current = '';
+        for (const p of paras) {
+          if (current.length + p.length + 2 <= maxChars) {
+            current = current ? `${current}\n\n${p}` : p;
+          } else {
+            if (current) chunks.push(current.trim());
+            current = p;
+          }
+        }
+      }
+    }
+  };
+
+  for (const b of blocks) {
+    pushPiece(b);
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks.length > 0 ? chunks : [trimmed];
+}
+
+interface OcrBatch {
+  files: GeminiFileInput[];
+  startPage: number;
+  endPage: number;
+  totalPages: number;
+}
+
+async function buildPdfAndImageBatches(fileList: File[], pagesPerBatch = 2): Promise<OcrBatch[]> {
+  const rawItems: Array<
+    | { kind: 'pdf-batch'; file: GeminiFileInput; pageCount: number }
+    | { kind: 'image'; file: GeminiFileInput }
+  > = [];
+
+  const fileToBase64 = (f: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(f);
+      reader.onload = () => {
+        const result = reader.result?.toString().split(',')[1];
+        if (result) resolve(result);
+        else reject(new Error('Không thể đọc dữ liệu file.'));
+      };
+      reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
+    });
+
+  let totalPages = 0;
+
+  for (const f of fileList) {
+    const lowerName = f.name.toLowerCase();
+    if (lowerName.endsWith('.docx')) {
+      throw new Error('Chế độ xử lý hàng loạt hiện tại chỉ hỗ trợ Ảnh và PDF, không hỗ trợ trộn file Word chung với Ảnh.');
+    }
+
+    if (lowerName.endsWith('.pdf') || f.type === 'application/pdf') {
+      const buf = await f.arrayBuffer();
+      try {
+        const srcDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
+        const numPages = srcDoc.getPageCount();
+        totalPages += numPages;
+
+        if (numPages <= pagesPerBatch) {
+          const b64 = uint8ArrayToBase64(new Uint8Array(buf));
+          rawItems.push({
+            kind: 'pdf-batch',
+            file: { base64: b64, mimeType: 'application/pdf' },
+            pageCount: numPages,
+          });
+        } else {
+          for (let start = 0; start < numPages; start += pagesPerBatch) {
+            const end = Math.min(start + pagesPerBatch, numPages);
+            const subDoc = await PDFDocument.create();
+            const indices = Array.from({ length: end - start }, (_, idx) => start + idx);
+            const copiedPages = await subDoc.copyPages(srcDoc, indices);
+            copiedPages.forEach(p => subDoc.addPage(p));
+            const subBytes = await subDoc.save();
+            rawItems.push({
+              kind: 'pdf-batch',
+              file: { base64: uint8ArrayToBase64(subBytes), mimeType: 'application/pdf' },
+              pageCount: indices.length,
+            });
+          }
+        }
+      } catch (pdfSplitErr) {
+        console.warn('Không thể tách trang PDF bằng pdf-lib, gửi nguyên file:', pdfSplitErr);
+        const b64 = await fileToBase64(f);
+        totalPages += 1;
+        rawItems.push({
+          kind: 'pdf-batch',
+          file: { base64: b64, mimeType: 'application/pdf' },
+          pageCount: 1,
+        });
+      }
+    } else {
+      const b64 = await fileToBase64(f);
+      totalPages += 1;
+      rawItems.push({
+        kind: 'image',
+        file: { base64: b64, mimeType: f.type || 'image/jpeg' },
+      });
+    }
+  }
+
+  const batches: OcrBatch[] = [];
+  let pageCursor = 1;
+  let pendingImages: GeminiFileInput[] = [];
+  let imageBatchStartPage = 1;
+
+  const flushImages = () => {
+    if (pendingImages.length === 0) return;
+    const count = pendingImages.length;
+    batches.push({
+      files: pendingImages,
+      startPage: imageBatchStartPage,
+      endPage: imageBatchStartPage + count - 1,
+      totalPages,
+    });
+    pendingImages = [];
+  };
+
+  for (const item of rawItems) {
+    if (item.kind === 'pdf-batch') {
+      flushImages();
+      batches.push({
+        files: [item.file],
+        startPage: pageCursor,
+        endPage: pageCursor + item.pageCount - 1,
+        totalPages,
+      });
+      pageCursor += item.pageCount;
+    } else {
+      if (pendingImages.length === 0) {
+        imageBatchStartPage = pageCursor;
+      }
+      pendingImages.push(item.file);
+      pageCursor += 1;
+      if (pendingImages.length >= pagesPerBatch) {
+        flushImages();
+      }
+    }
+  }
+  flushImages();
+
+  return batches;
 }
 
 export default function PdfConverter({ apiKey, model }: Props) {
@@ -151,7 +342,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
           try {
             const buf = await f.arrayBuffer();
             // Render all pages to high-res canvases for visual crop (slice copy so pdfjs worker cannot detach buf)
-            const pageCanvasList = await renderPdfPagesToCanvases(buf.slice(0), 2.0, 25);
+            const pageCanvasList = await renderPdfPagesToCanvases(buf.slice(0), 2.0, 60);
             canvases.push(...pageCanvasList);
 
             // Also extract embedded raster images if any
@@ -728,113 +919,156 @@ export default function PdfConverter({ apiKey, model }: Props) {
         }
 
         setProgress(40);
-        setStatus('Đang gửi dữ liệu đến AI để chuẩn hoá sang LaTeX...');
+        const wordChunks = splitWordTextIntoChunks(parsedText, 7000);
+        const wordParts: string[] = [];
 
-        // 1. Thử gọi trực tiếp Google API trước nếu có API Key (Tốc độ 1-2s, chạy được trên Vercel)
-        if (apiKey && apiKey.trim()) {
-          try {
-            extractedText = await callGeminiAI(
-              buildOcrPrompt(parsingMode) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
-              model || 'gemini-2.0-flash'
-            );
-          } catch (directErr: any) {
-            console.warn('Gọi Google API trực tiếp cho file Word thất bại, thử qua proxy server:', directErr);
+        const callWordChunk = async (chunkText: string, continueText?: string) => {
+          if (apiKey && apiKey.trim()) {
+            try {
+              return await callGeminiWithFilesDetailed(
+                buildOcrPrompt(parsingMode, continueText) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + chunkText,
+                [],
+                { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
+              );
+            } catch (directErr: any) {
+              console.warn('Gọi Google API trực tiếp cho file Word thất bại, thử qua proxy server:', directErr);
+            }
           }
-        }
 
-        // 2. Nếu chưa có kết quả -> Thử gọi qua máy chủ
-        if (!extractedText) {
           const res = await fetch('/api/convert-word', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              textContent: parsedText,
+              textContent: chunkText,
               parsingMode: parsingMode,
               model: model || 'gemini-2.0-flash',
-              apiKey: apiKey
+              apiKey: apiKey,
+              ...(continueText ? { continueFromText: continueText } : {})
             })
           });
 
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const fallbackMsg = !apiKey 
-              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.' 
+            const fallbackMsg = !apiKey
+              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.'
               : 'Máy chủ AI đang tạm thời quá tải hoặc kết nối bị gián đoạn. Vui lòng thử lại sau giây lát.';
             throw new Error(errData.error || fallbackMsg);
           }
 
           const data = await res.json();
-          extractedText = data.text;
+          return {
+            text: data.text as string,
+            finishReason: (data.finishReason as string) || 'STOP',
+            isFinished: data.isFinished !== false
+          };
+        };
+
+        for (let ci = 0; ci < wordChunks.length; ci++) {
+          setStatus(
+            wordChunks.length > 1
+              ? `Đang chuyển đổi phần ${ci + 1}/${wordChunks.length} của file Word sang LaTeX...`
+              : 'Đang gửi dữ liệu đến AI để chuẩn hoá sang LaTeX...'
+          );
+          setProgress(40 + Math.round((ci / wordChunks.length) * 38));
+
+          let chunkResult = await callWordChunk(wordChunks[ci]);
+          let acc = chunkResult.text;
+          let autoLoop = 0;
+          while (!chunkResult.isFinished && autoLoop < 3) {
+            autoLoop++;
+            setStatus(`Đang tự động viết tiếp phần ${ci + 1}/${wordChunks.length} (lần ${autoLoop})...`);
+            chunkResult = await callWordChunk(wordChunks[ci], acc);
+            if (!chunkResult.text || !chunkResult.text.trim()) break;
+            acc += '\n' + chunkResult.text;
+          }
+          wordParts.push(acc.trim());
         }
+
+        extractedText = wordParts.filter(Boolean).join('\n\n');
 
       } else {
-        // PDF or Images (Multiple support)
-        setStatus('Đang đọc dữ liệu file...');
+        // PDF or Images (Multiple support + auto-chunking per 2 pages/images)
+        setStatus('Đang đọc và chia nhỏ trang tài liệu để tránh sót câu...');
+        setProgress(25);
 
-        const base64Files = [];
-        for (let i = 0; i < files.length; i++) {
-          const f = files[i];
-          if (f.name.toLowerCase().endsWith('.docx')) {
-            throw new Error('Chế độ xử lý hàng loạt hiện tại chỉ hỗ trợ Ảnh và PDF, không hỗ trợ trộn file Word chung với Ảnh.');
+        const batches = await buildPdfAndImageBatches(files, 2);
+        const batchResults: string[] = [];
+
+        const callFilesBatch = async (batch: OcrBatch, continueText?: string) => {
+          const rangeInfo: OcrPageRangeInfo = {
+            startPage: batch.startPage,
+            endPage: batch.endPage,
+            totalPages: batch.totalPages,
+          };
+
+          if (apiKey && apiKey.trim()) {
+            try {
+              return await callGeminiWithFilesDetailed(
+                buildOcrPrompt(parsingMode, continueText, rangeInfo),
+                batch.files,
+                { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
+              );
+            } catch (directErr: any) {
+              console.warn('Gọi Google API trực tiếp cho file PDF/Ảnh thất bại, thử qua proxy server:', directErr);
+            }
           }
 
-          const base64Data = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(f);
-            reader.onload = () => {
-              const result = reader.result?.toString().split(',')[1];
-              if (result) resolve(result);
-              else reject(new Error('Không thể đọc dữ liệu file.'));
-            };
-            reader.onerror = () => reject(new Error('Lỗi khi đọc file trên trình duyệt.'));
-          });
-
-          base64Files.push({
-            base64: base64Data,
-            mimeType: f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
-          });
-        }
-
-        setProgress(30);
-        setStatus('Đang gửi dữ liệu đến AI siêu tốc...');
-
-        // 1. Thử gọi trực tiếp Google API trước nếu có API Key (Tốc độ 1-2s, chạy được trên Vercel)
-        if (apiKey && apiKey.trim()) {
-          try {
-            extractedText = await callGeminiWithFiles(
-              buildOcrPrompt(parsingMode),
-              base64Files,
-              { model: model || 'gemini-2.0-flash', apiKey }
-            );
-          } catch (directErr: any) {
-            console.warn('Gọi Google API trực tiếp cho file PDF/Ảnh thất bại, thử qua proxy server:', directErr);
-          }
-        }
-
-        // 2. Nếu chưa có kết quả -> Thử gọi qua máy chủ
-        if (!extractedText) {
           const res = await fetch('/api/convert-pdf', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              files: base64Files,
+              files: batch.files,
               parsingMode: parsingMode,
+              customPrompt: buildOcrPrompt(parsingMode, continueText, rangeInfo),
               model: model || 'gemini-2.0-flash',
-              apiKey: apiKey
+              apiKey: apiKey,
+              ...(continueText ? { continueFromText: continueText } : {})
             })
           });
 
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const fallbackMsg = !apiKey 
-              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.' 
+            const fallbackMsg = !apiKey
+              ? 'Vui lòng bấm vào biểu tượng Cài đặt ở góc trên bên phải để nhập Gemini API Key miễn phí từ Google AI Studio.'
               : 'Máy chủ AI đang tạm thời quá tải hoặc kết nối bị gián đoạn. Vui lòng thử lại sau giây lát.';
             throw new Error(errData.error || fallbackMsg);
           }
 
           const data = await res.json();
-          extractedText = data.text;
+          return {
+            text: data.text as string,
+            finishReason: (data.finishReason as string) || 'STOP',
+            isFinished: data.isFinished !== false
+          };
+        };
+
+        for (let bi = 0; bi < batches.length; bi++) {
+          const batch = batches[bi];
+          const rangeLabel =
+            batch.startPage === batch.endPage
+              ? `trang ${batch.startPage}/${batch.totalPages}`
+              : `trang ${batch.startPage}–${batch.endPage}/${batch.totalPages}`;
+          setStatus(
+            batches.length > 1
+              ? `Đang OCR ${rangeLabel} (lô ${bi + 1}/${batches.length})...`
+              : 'Đang gửi dữ liệu đến AI siêu tốc...'
+          );
+          setProgress(30 + Math.round((bi / batches.length) * 48));
+
+          let batchRes = await callFilesBatch(batch);
+          let acc = batchRes.text;
+          let autoLoop = 0;
+          while (!batchRes.isFinished && autoLoop < 3) {
+            autoLoop++;
+            setStatus(`Đang tự động viết tiếp ${rangeLabel} (lần ${autoLoop})...`);
+            batchRes = await callFilesBatch(batch, acc);
+            if (!batchRes.text || !batchRes.text.trim()) break;
+            acc += '\n' + batchRes.text;
+          }
+          batchResults.push(acc.trim());
         }
+
+        extractedText = batchResults.filter(Boolean).join('\n\n');
       }
 
       setProgress(80);
@@ -933,16 +1167,18 @@ export default function PdfConverter({ apiKey, model }: Props) {
          const parsedText = serializeNode(resultDoc.documentElement);
 
          let continuedRawText = '';
-         if (apiKey && apiKey.trim()) {
-           try {
-             continuedRawText = await callGeminiAI(
-               buildOcrPrompt(parsingMode, resultText) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
-               model || 'gemini-2.0-flash'
-             );
-           } catch (e) {
-             console.warn('Direct Word continue AI call failed, trying server:', e);
+           if (apiKey && apiKey.trim()) {
+             try {
+               const res = await callGeminiWithFilesDetailed(
+                 buildOcrPrompt(parsingMode, resultText) + '\n\n[NỘI DUNG VĂN BẢN WORD GỐC]:\n' + parsedText,
+                 [],
+                 { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
+               );
+               continuedRawText = res.text;
+             } catch (e) {
+               console.warn('Direct Word continue AI call failed, trying server:', e);
+             }
            }
-         }
          if (!continuedRawText) {
            const res = await fetch('/api/convert-word', {
              method: 'POST',
@@ -968,11 +1204,12 @@ export default function PdfConverter({ apiKey, model }: Props) {
          let continuedRawText = '';
          if (apiKey && apiKey.trim()) {
            try {
-             continuedRawText = await callGeminiWithFiles(
+             const res = await callGeminiWithFilesDetailed(
                buildOcrPrompt(parsingMode, resultText),
                base64Files,
-               { model: model || 'gemini-2.0-flash', apiKey }
+               { model: model || 'gemini-2.0-flash', apiKey, timeoutMs: 90000 }
              );
+             continuedRawText = res.text;
            } catch (e) {
              console.warn('Direct PDF continue AI call failed, trying server:', e);
            }

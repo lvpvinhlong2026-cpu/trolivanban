@@ -82,13 +82,20 @@ async function discoverAvailableGeminiModels(apiKey: string): Promise<string[]> 
  * Gọi trực tiếp Google Gemini API (v1beta) từ trình duyệt
  * Bỏ qua proxy máy chủ, tốc độ tức thì 1-2 giây, hoạt động 100% trên Vercel và localhost
  */
-export async function callGeminiDirectWithFiles(
+export interface GeminiDetailedResult {
+  text: string;
+  finishReason: string;
+  isFinished: boolean;
+}
+
+async function callGeminiDirectWithFilesMeta(
   prompt: string,
   modelName: string,
   apiKey: string,
   files?: GeminiFileInput[],
-  temperature = 0.7
-): Promise<string> {
+  temperature = 0.7,
+  timeoutMs?: number
+): Promise<GeminiDetailedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
 
   const parts: any[] = [{ text: prompt }];
@@ -114,8 +121,9 @@ export async function callGeminiDirectWithFiles(
     }
   }
 
+  const effectiveTimeout = timeoutMs ?? (files && files.length > 0 ? 90000 : 60000);
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -128,13 +136,13 @@ export async function callGeminiDirectWithFiles(
         contents: [{ parts }],
         generationConfig: {
           temperature: temperature,
-          maxOutputTokens: 16384
+          maxOutputTokens: /gemini-(1\.5|2\.0)/i.test(modelName) ? 8192 : 32768
         }
       })
     });
   } catch (err: any) {
     if (err?.name === 'AbortError') {
-      throw new Error(`Mô hình ${modelName} phản hồi quá lâu (quá 25 giây).`);
+      throw new Error(`Mô hình ${modelName} phản hồi quá lâu (quá ${Math.round(effectiveTimeout / 1000)} giây).`);
     }
     throw err;
   } finally {
@@ -150,12 +158,29 @@ export async function callGeminiDirectWithFiles(
   }
 
   const data = await response.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.map((p: any) => p?.text || '').join('') || '';
   if (!text) {
     throw new Error('Mô hình AI trả về nội dung rỗng.');
   }
 
-  return text;
+  const finishReason = candidate?.finishReason || 'STOP';
+  return {
+    text,
+    finishReason,
+    isFinished: finishReason !== 'MAX_TOKENS'
+  };
+}
+
+export async function callGeminiDirectWithFiles(
+  prompt: string,
+  modelName: string,
+  apiKey: string,
+  files?: GeminiFileInput[],
+  temperature = 0.7
+): Promise<string> {
+  const res = await callGeminiDirectWithFilesMeta(prompt, modelName, apiKey, files, temperature);
+  return res.text;
 }
 
 /**
@@ -182,8 +207,17 @@ export async function callGeminiAI(
 export async function callGeminiWithFiles(
   prompt: string,
   files: GeminiFileInput[] = [],
-  options: { model?: string; apiKey?: string; temperature?: number } = {}
+  options: { model?: string; apiKey?: string; temperature?: number; timeoutMs?: number } = {}
 ): Promise<string> {
+  const res = await callGeminiWithFilesDetailed(prompt, files, options);
+  return res.text;
+}
+
+export async function callGeminiWithFilesDetailed(
+  prompt: string,
+  files: GeminiFileInput[] = [],
+  options: { model?: string; apiKey?: string; temperature?: number; timeoutMs?: number } = {}
+): Promise<GeminiDetailedResult> {
   const clientApiKey = options.apiKey || localStorage.getItem('gemini_api_key') || '';
   const apiKeys = getOrderedApiKeys(clientApiKey);
   const preferredModel = options.model || localStorage.getItem('gemini_preferred_model') || DEFAULT_GEMINI_MODELS[0];
@@ -209,16 +243,17 @@ export async function callGeminiWithFiles(
       for (const modelName of modelPool) {
         if (deadModelsCache.has(modelName)) continue;
         try {
-          const text = await callGeminiDirectWithFiles(
+          const result = await callGeminiDirectWithFilesMeta(
             prompt,
             modelName,
             currentKey,
             files,
-            options.temperature ?? 0.7
+            options.temperature ?? 0.7,
+            options.timeoutMs
           );
           localStorage.setItem('working_gemini_model', modelName);
           localStorage.setItem('working_gemini_key', currentKey);
-          return text;
+          return result;
         } catch (err: any) {
           const msg = err?.message || String(err);
           const status = err?.status || 0;
@@ -254,16 +289,17 @@ export async function callGeminiWithFiles(
         const fallbackPool = liveModels.filter(m => !modelPool.includes(m) && !deadModelsCache.has(m)).slice(0, 6);
         for (const modelName of fallbackPool) {
           try {
-            const text = await callGeminiDirectWithFiles(
+            const result = await callGeminiDirectWithFilesMeta(
               prompt,
               modelName,
               currentKey,
               files,
-              options.temperature ?? 0.7
+              options.temperature ?? 0.7,
+              options.timeoutMs
             );
             localStorage.setItem('working_gemini_model', modelName);
             localStorage.setItem('working_gemini_key', currentKey);
-            return text;
+            return result;
           } catch (err: any) {
             const msg = err?.message || String(err);
             if (err?.status === 404 || /404|not found|no longer available/i.test(msg)) {
@@ -333,7 +369,11 @@ export async function callGeminiWithFiles(
         const data = await response.json();
         if (data.text) {
           localStorage.setItem('working_gemini_model', modelName);
-          return data.text;
+          return {
+            text: data.text,
+            finishReason: data.finishReason || 'STOP',
+            isFinished: data.isFinished !== false
+          };
         }
       } else {
         const errorData = await response.json().catch(() => ({}));
