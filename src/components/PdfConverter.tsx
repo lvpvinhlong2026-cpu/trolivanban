@@ -841,16 +841,18 @@ export default function PdfConverter({ apiKey, model }: Props) {
           );
         };
 
-        // Ưu tiên gửi ảnh trang đã render (tỷ lệ 1:1 với canvas cắt hình -> tọa độ bounding box chính xác nhất & siêu nhẹ trên Vercel)
+        // Chỉ nén sang ảnh JPEG nếu 1 trang PDF tách ra quá nặng (> 3.5MB), còn lại giữ nguyên PDF gốc để AI đọc vector & cắt hình chính xác nhất
         const optimizeBatchFiles = (batch: OcrBatch) => {
           return batch.files.map((f, idx) => {
-            const pageIdx = batch.startPage - 1 + idx;
-            const canvas = currentCanvases[pageIdx];
-            if (f.mimeType === 'application/pdf' && canvas) {
-              const jpegUrl = canvas.toDataURL('image/jpeg', 0.9);
-              const b64 = jpegUrl.split(',')[1];
-              if (b64) {
-                return { base64: b64, mimeType: 'image/jpeg' };
+            if (f.mimeType === 'application/pdf' && f.base64.length > 3_500_000) {
+              const pageIdx = batch.startPage - 1 + idx;
+              const canvas = currentCanvases[pageIdx];
+              if (canvas) {
+                const jpegUrl = canvas.toDataURL('image/jpeg', 0.9);
+                const b64 = jpegUrl.split(',')[1];
+                if (b64) {
+                  return { base64: b64, mimeType: 'image/jpeg' };
+                }
               }
             }
             return f;

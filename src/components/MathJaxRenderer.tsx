@@ -28,6 +28,8 @@ export default function MathJaxRenderer({
   // 4. Chuyển [HÌNH X] thành cú pháp ảnh Markdown ![Hình X](image_X)
   let processedContent = (content || '')
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\\begin\{tabular\}/g, '\\begin{array}')
+    .replace(/\\end\{tabular\}/g, '\\end{array}')
     .replace(/\\\[/g, '$$$$')
     .replace(/\\\]/g, '$$$$')
     .replace(/\\\(/g, '$')
