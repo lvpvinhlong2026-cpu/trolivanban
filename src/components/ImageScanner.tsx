@@ -43,6 +43,7 @@ interface ScanPageItem {
   mode: ScanFilterMode;
   brightness: number;
   contrast: number;
+  saturation: number;
   rotation: 0 | 1 | 2 | 3;
   corners: QuadCorners;
   isProcessing: boolean;
@@ -94,6 +95,7 @@ export default function ImageScanner() {
             mode: page.mode,
             brightness: page.brightness,
             contrast: page.contrast,
+            saturation: page.saturation,
             rotation: page.rotation,
             corners: page.corners,
             maxDimension: 1800,
@@ -157,6 +159,7 @@ export default function ImageScanner() {
           mode: 'magic_color',
           brightness: 0,
           contrast: 10,
+          saturation: 15,
           rotation: 0,
           corners: autoCorners,
           isProcessing: true,
@@ -287,12 +290,13 @@ export default function ImageScanner() {
 
   const handleApplyToAll = () => {
     if (!selectedPage) return;
-    const { mode, brightness, contrast } = selectedPage;
+    const { mode, brightness, contrast, saturation } = selectedPage;
     const updatedList = pages.map((p) => ({
       ...p,
       mode,
       brightness,
       contrast,
+      saturation,
       isProcessing: true,
     }));
     setPages(updatedList);
@@ -349,6 +353,7 @@ export default function ImageScanner() {
             mode: p.mode,
             brightness: p.brightness,
             contrast: p.contrast,
+            saturation: p.saturation,
             rotation: p.rotation,
             corners: p.corners,
             maxDimension: 2600,
@@ -383,6 +388,7 @@ export default function ImageScanner() {
           mode: selectedPage.mode,
           brightness: selectedPage.brightness,
           contrast: selectedPage.contrast,
+          saturation: selectedPage.saturation,
           rotation: selectedPage.rotation,
           corners: selectedPage.corners,
           maxDimension: 2400,
@@ -417,6 +423,7 @@ export default function ImageScanner() {
             mode: p.mode,
             brightness: p.brightness,
             contrast: p.contrast,
+            saturation: p.saturation,
             rotation: p.rotation,
             corners: p.corners,
             maxDimension: 2200,
@@ -813,7 +820,7 @@ export default function ImageScanner() {
                       />
                     </div>
 
-                    <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-[180px]">
                       <span className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         Tương phản ({selectedPage.contrast > 0 ? `+${selectedPage.contrast}` : selectedPage.contrast})
                       </span>
@@ -829,6 +836,25 @@ export default function ImageScanner() {
                         className="w-full accent-teal-600 cursor-pointer"
                       />
                     </div>
+
+                    {selectedPage.mode === 'magic_color' && (
+                      <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                        <span className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          Độ rực màu ({selectedPage.saturation > 0 ? `+${selectedPage.saturation}` : selectedPage.saturation})
+                        </span>
+                        <input
+                          type="range"
+                          min={-30}
+                          max={50}
+                          value={selectedPage.saturation}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            updateSelectedDebounced((p) => ({ ...p, saturation: val }));
+                          }}
+                          className="w-full accent-teal-600 cursor-pointer"
+                        />
+                      </div>
+                    )}
 
                     <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 text-xs">
                       <button
