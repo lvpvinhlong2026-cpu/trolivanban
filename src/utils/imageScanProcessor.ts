@@ -312,6 +312,122 @@ function clamp255(v: number): number {
 }
 
 /**
+ * Ước lượng bản đồ nền giấy (R, G, B) theo lưới ô (tương tự Morphological Closing của CamScanner):
+ * Lấy trung bình top 25% pixel sáng nhất trong mỗi ô để bỏ qua hoàn toàn chữ đen và con dấu,
+ * sau đó làm mượt lưới 3x3 để nền chuyển tiếp đều và không làm cháy/mất nét chữ mảnh.
+ */
+function buildBackgroundGrid(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+  cellSize: number
+): { gw: number; gh: number; cellSize: number; bgR: Float32Array; bgG: Float32Array; bgB: Float32Array } {
+  const gw = Math.max(2, Math.ceil(w / cellSize));
+  const gh = Math.max(2, Math.ceil(h / cellSize));
+  const totalCells = gw * gh;
+  let bgR = new Float32Array(totalCells);
+  let bgG = new Float32Array(totalCells);
+  let bgB = new Float32Array(totalCells);
+
+  for (let gy = 0; gy < gh; gy++) {
+    const y0 = gy * cellSize;
+    const y1 = Math.min(h, y0 + cellSize);
+    for (let gx = 0; gx < gw; gx++) {
+      const x0 = gx * cellSize;
+      const x1 = Math.min(w, x0 + cellSize);
+
+      // Lấy mẫu bước nhảy 2px để chạy cực nhanh
+      const samples: { lum: number; r: number; g: number; b: number }[] = [];
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          const i = (y * w + x) * 4;
+          const r = src[i];
+          const g = src[i + 1];
+          const b = src[i + 2];
+          samples.push({ lum: r * 77 + g * 150 + b * 29, r, g, b });
+        }
+      }
+
+      const cIdx = gy * gw + gx;
+      if (samples.length === 0) {
+        bgR[cIdx] = 255;
+        bgG[cIdx] = 255;
+        bgB[cIdx] = 255;
+        continue;
+      }
+
+      samples.sort((a, b) => b.lum - a.lum);
+      const topCount = Math.max(1, Math.ceil(samples.length * 0.25));
+      let sr = 0,
+        sg = 0,
+        sb = 0;
+      for (let k = 0; k < topCount; k++) {
+        sr += samples[k].r;
+        sg += samples[k].g;
+        sb += samples[k].b;
+      }
+      bgR[cIdx] = sr / topCount;
+      bgG[cIdx] = sg / topCount;
+      bgB[cIdx] = sb / topCount;
+    }
+  }
+
+  // Làm mượt lưới 3x3 (2 lượt) để loại bỏ vùng tối cục bộ (ví dụ con dấu/tiêu đề lớn)
+  const smoothGrid = (arr: Float32Array) => {
+    const out = new Float32Array(totalCells);
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = gy + dy;
+          if (ny < 0 || ny >= gh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = gx + dx;
+            if (nx < 0 || nx >= gw) continue;
+            sum += arr[ny * gw + nx];
+            cnt++;
+          }
+        }
+        out[gy * gw + gx] = sum / cnt;
+      }
+    }
+    return out;
+  };
+
+  bgR = smoothGrid(smoothGrid(bgR));
+  bgG = smoothGrid(smoothGrid(bgG));
+  bgB = smoothGrid(smoothGrid(bgB));
+
+  return { gw, gh, cellSize, bgR, bgG, bgB };
+}
+
+function sampleGridBilinear(
+  grid: Float32Array,
+  gw: number,
+  gh: number,
+  cellSize: number,
+  x: number,
+  y: number
+): number {
+  const fx = Math.max(0, Math.min(gw - 1, x / cellSize - 0.5));
+  const fy = Math.max(0, Math.min(gh - 1, y / cellSize - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(gw - 1, x0 + 1);
+  const y1 = Math.min(gh - 1, y0 + 1);
+  const dx = fx - x0;
+  const dy = fy - y0;
+
+  const v00 = grid[y0 * gw + x0];
+  const v10 = grid[y0 * gw + x1];
+  const v01 = grid[y1 * gw + x0];
+  const v11 = grid[y1 * gw + x1];
+
+  return (v00 * (1 - dx) + v10 * dx) * (1 - dy) + (v01 * (1 - dx) + v11 * dx) * dy;
+}
+
+/**
  * Áp dụng bộ lọc Scan (khử bóng, làm trắng nền, tăng nét chữ) trực tiếp trên canvas.
  */
 export function applyScanFilter(
@@ -361,8 +477,8 @@ export function applyScanFilter(
     gray[p] = (src[i] * 77 + src[i + 1] * 150 + src[i + 2] * 29) >> 8;
   }
 
-  // Bán kính cửa sổ ước lượng nền cục bộ theo kích thước ảnh
-  const radius = Math.max(12, Math.round(Math.min(w, h) * 0.035));
+  // Bán kính cửa sổ ước lượng nền cục bộ đủ lớn để chữ không làm tối nền xung quanh
+  const radius = Math.max(20, Math.round(Math.min(w, h) * 0.05));
   const integral = buildIntegralImage(gray, w, h);
 
   if (mode === 'bw') {
@@ -397,22 +513,34 @@ export function applyScanFilter(
       }
     }
   } else if (mode === 'grayscale') {
-    // Khử bóng nền bằng chia chuẩn hóa theo nền cục bộ + đẩy trắng nền
-    const whitePoint = 242 - brightness * 0.7;
+    // Khử bóng nền bằng lưới nền giấy chuẩn xác + kéo điểm đen & gamma để chữ đậm rõ
+    const cellSize = Math.max(16, Math.round(Math.min(w, h) * 0.032));
+    const bgGrid = buildBackgroundGrid(src, w, h, cellSize);
+    const whitePoint = Math.max(195, Math.min(250, 238 - brightness * 0.55));
+    const blackPoint = Math.max(20, Math.min(145, 75 + contrast * 0.7));
+    const gamma = Math.max(1.2, 1.85 + contrast * 0.016);
+    const span = Math.max(30, whitePoint - blackPoint);
+
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const p = y * w + x;
         const i = p * 4;
-        const localBg = Math.max(30, getBoxMean(integral, w, h, x, y, radius));
-        let norm = (gray[p] / localBg) * 255;
-        // Kéo vùng gần trắng thành trắng hẳn, giữ nét xám của chữ
-        if (norm > whitePoint) {
-          norm = 255;
+        const bgR = sampleGridBilinear(bgGrid.bgR, bgGrid.gw, bgGrid.gh, cellSize, x, y);
+        const bgG = sampleGridBilinear(bgGrid.bgG, bgGrid.gw, bgGrid.gh, cellSize, x, y);
+        const bgB = sampleGridBilinear(bgGrid.bgB, bgGrid.gw, bgGrid.gh, cellSize, x, y);
+        const localBg = Math.max(30, (bgR * 77 + bgG * 150 + bgB * 29) / 256);
+        const norm = Math.min(255, (gray[p] / localBg) * 255);
+
+        let outVal: number;
+        if (norm >= whitePoint) {
+          outVal = 255;
+        } else if (norm <= blackPoint) {
+          outVal = 0;
         } else {
-          norm = (norm / whitePoint) * 255;
-          norm = (norm - 128) * contrastFactor + 128;
+          const t = (norm - blackPoint) / span;
+          outVal = clamp255(Math.pow(t, gamma) * 255);
         }
-        const outVal = clamp255(norm);
+
         dst[i] = outVal;
         dst[i + 1] = outVal;
         dst[i + 2] = outVal;
@@ -420,42 +548,71 @@ export function applyScanFilter(
       }
     }
   } else if (mode === 'magic_color') {
-    // Scan Màu Sáng: giữ nguyên màu mực/dấu đỏ/hình vẽ, khử bóng giấy thành trắng sạch
-    const whitePoint = 242 - brightness * 0.65;
-    const satBoost = 1.15 + contrast * 0.004;
+    // Scan Màu chuẩn điện thoại (CamScanner Magic Color):
+    // 1. Ước lượng bản đồ nền giấy thuần khiết theo từng kênh RGB (không bị chữ làm tối nền)
+    // 2. Chia chuẩn hóa để khử hoàn toàn ám xanh/vàng đèn
+    // 3. Tách 3 lớp: Nền trắng tinh | Chữ đen sắc nét | Mực màu & con dấu đỏ/xanh rực rỡ
+    const cellSize = Math.max(16, Math.round(Math.min(w, h) * 0.032));
+    const bgGrid = buildBackgroundGrid(src, w, h, cellSize);
+
+    const whitePoint = Math.max(195, Math.min(250, 236 - brightness * 0.55));
+    const blackPoint = Math.max(20, Math.min(145, 78 + contrast * 0.7));
+    const gamma = Math.max(1.2, 1.9 + contrast * 0.016);
+    const span = Math.max(30, whitePoint - blackPoint);
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const p = y * w + x;
         const i = p * 4;
-        const localBg = Math.max(35, getBoxMean(integral, w, h, x, y, radius));
-        const gVal = Math.max(1, gray[p]);
-        const scale = Math.min(3.5, 255 / localBg);
 
-        let r = src[i] * scale;
-        let g = src[i + 1] * scale;
-        let b = src[i + 2] * scale;
+        const bgR = Math.max(35, sampleGridBilinear(bgGrid.bgR, bgGrid.gw, bgGrid.gh, cellSize, x, y));
+        const bgG = Math.max(35, sampleGridBilinear(bgGrid.bgG, bgGrid.gw, bgGrid.gh, cellSize, x, y));
+        const bgB = Math.max(35, sampleGridBilinear(bgGrid.bgB, bgGrid.gw, bgGrid.gh, cellSize, x, y));
 
-        const normLum = (gVal / localBg) * 255;
-        // Kiểm tra độ bão hòa màu để không làm mất chữ màu nhạt
-        const maxC = Math.max(src[i], src[i + 1], src[i + 2]);
-        const minC = Math.min(src[i], src[i + 1], src[i + 2]);
-        const chroma = maxC - minC;
+        let r = Math.min(255, (src[i] / bgR) * 255);
+        let g = Math.min(255, (src[i + 1] / bgG) * 255);
+        let b = Math.min(255, (src[i + 2] / bgB) * 255);
 
-        if (normLum > whitePoint && chroma < 28) {
+        const normLum = (r * 77 + g * 150 + b * 29) / 256;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const chromaAfter = maxC - minC;
+
+        if (normLum >= whitePoint && chromaAfter < 20) {
+          // Lớp 1: Nền giấy -> trắng tinh
           r = 255;
           g = 255;
           b = 255;
-        } else {
-          // Tăng tương phản & độ tươi màu nhẹ
-          const lumAfter = (r * 77 + g * 150 + b * 29) >> 8;
-          r = lumAfter + (r - lumAfter) * satBoost;
-          g = lumAfter + (g - lumAfter) * satBoost;
-          b = lumAfter + (b - lumAfter) * satBoost;
+        } else if (chromaAfter >= 15) {
+          // Lớp 2: Con dấu đỏ/xanh, chữ ký màu -> giữ màu tươi & đậm nét
+          const colorT = Math.max(0, Math.min(1, (normLum - 35) / Math.max(40, whitePoint - 35)));
+          const colorTargetLum = Math.max(45, Math.pow(colorT, 1.15) * 235);
+          const lumScale = colorTargetLum / Math.max(1, normLum);
 
-          r = (r - 128) * contrastFactor + 128;
-          g = (g - 128) * contrastFactor + 128;
-          b = (b - 128) * contrastFactor + 128;
+          r = r * lumScale;
+          g = g * lumScale;
+          b = b * lumScale;
+
+          const colorBoost = 1.85 + contrast * 0.008;
+          r = colorTargetLum + (r - colorTargetLum) * colorBoost;
+          g = colorTargetLum + (g - colorTargetLum) * colorBoost;
+          b = colorTargetLum + (b - colorTargetLum) * colorBoost;
+        } else {
+          // Lớp 3: Chữ đen/xám trung tính -> kéo đậm rõ nét
+          let targetLum: number;
+          if (normLum <= blackPoint) {
+            targetLum = 0;
+          } else if (normLum >= whitePoint) {
+            targetLum = 242;
+          } else {
+            const t = (normLum - blackPoint) / span;
+            targetLum = Math.pow(t, gamma) * 255;
+          }
+
+          const lumScale = targetLum / Math.max(1, normLum);
+          r = r * lumScale;
+          g = g * lumScale;
+          b = b * lumScale;
         }
 
         dst[i] = clamp255(r);
@@ -471,17 +628,61 @@ export function applyScanFilter(
 }
 
 /**
- * Xử lý toàn bộ pipeline cho 1 ảnh: Xoay -> Nắn 4 góc -> Lọc Scan -> Trả về dataURL.
+ * Làm nét cạnh chữ (Unsharp Mask 3x3) giúp chữ nhỏ sắc nét hơn sau khi nắn góc.
+ */
+function sharpenCanvas(canvas: HTMLCanvasElement, amount = 0.55): HTMLCanvasElement {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || w < 3 || h < 3) return canvas;
+
+  const img = ctx.getImageData(0, 0, w, h);
+  const src = img.data;
+  const out = new Uint8ClampedArray(src.length);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x === 0 || x === w - 1 || y === 0 || y === h - 1) {
+        out[idx] = src[idx];
+        out[idx + 1] = src[idx + 1];
+        out[idx + 2] = src[idx + 2];
+        out[idx + 3] = 255;
+        continue;
+      }
+      const up = idx - w * 4;
+      const down = idx + w * 4;
+      const left = idx - 4;
+      const right = idx + 4;
+
+      for (let c = 0; c < 3; c++) {
+        const lap = 4 * src[idx + c] - src[up + c] - src[down + c] - src[left + c] - src[right + c];
+        out[idx + c] = clamp255(src[idx + c] + amount * lap);
+      }
+      out[idx + 3] = 255;
+    }
+  }
+
+  img.data.set(out);
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+/**
+ * Xử lý toàn bộ pipeline cho 1 ảnh: Xoay -> Nắn 4 góc -> Làm nét -> Lọc Scan -> Trả về dataURL.
  */
 export async function processImageToScanDataUrl(
   srcDataUrl: string,
   options: ScanProcessOptions,
   outputMime: 'image/jpeg' | 'image/png' = 'image/jpeg',
-  quality = 0.92
+  quality = 0.94
 ): Promise<{ dataUrl: string; width: number; height: number }> {
   const img = await loadImageElement(srcDataUrl);
   const rotated = renderRotatedCanvas(img, options.rotation || 0, options.maxDimension);
   const warped = options.corners ? warpPerspectiveCanvas(rotated, options.corners) : rotated;
+  if (options.mode !== 'original') {
+    sharpenCanvas(warped, 0.45);
+  }
   const scanned = applyScanFilter(warped, {
     mode: options.mode,
     brightness: options.brightness,
@@ -572,4 +773,201 @@ export async function buildScanZipBlob(
     }
   }
   return zip.generateAsync({ type: 'blob' });
+}
+
+/**
+ * Tự động phát hiện 4 góc của tờ giấy văn bản (loại bỏ nền bàn/gạch xung quanh).
+ * Chạy trên ảnh thu nhỏ (~220px) để đạt tốc độ tức thì.
+ */
+export async function detectDocumentCorners(
+  srcDataUrl: string,
+  rotation: 0 | 1 | 2 | 3 = 0
+): Promise<QuadCorners> {
+  try {
+    const img = await loadImageElement(srcDataUrl);
+    const smallCanvas = renderRotatedCanvas(img, rotation, 220);
+    const w = smallCanvas.width;
+    const h = smallCanvas.height;
+    const ctx = smallCanvas.getContext('2d');
+    if (!ctx || w < 30 || h < 30) return DEFAULT_CORNERS;
+
+    const raw = ctx.getImageData(0, 0, w, h).data;
+    const total = w * h;
+
+    // Làm mờ nhẹ (box blur 3x3, 2 lượt) để hòa tan chữ nhỏ bên trong tờ giấy,
+    // giữ nguyên ranh giới giữa tờ giấy và nền xung quanh
+    let bufR = new Float32Array(total);
+    let bufG = new Float32Array(total);
+    let bufB = new Float32Array(total);
+    for (let p = 0, i = 0; p < total; p++, i += 4) {
+      bufR[p] = raw[i];
+      bufG[p] = raw[i + 1];
+      bufB[p] = raw[i + 2];
+    }
+
+    const blurPass = (srcArr: Float32Array) => {
+      const out = new Float32Array(total);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let sum = 0;
+          let cnt = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              if (nx < 0 || nx >= w) continue;
+              sum += srcArr[ny * w + nx];
+              cnt++;
+            }
+          }
+          out[y * w + x] = sum / cnt;
+        }
+      }
+      return out;
+    };
+
+    for (let pass = 0; pass < 2; pass++) {
+      bufR = blurPass(bufR);
+      bufG = blurPass(bufG);
+      bufB = blurPass(bufB);
+    }
+
+    // Lấy mẫu vùng trung tâm (35%..65%) để ước lượng màu nền tờ giấy (percentile 75% độ sáng)
+    const samples: { r: number; g: number; b: number; lum: number }[] = [];
+    const xStart = Math.floor(w * 0.35);
+    const xEnd = Math.ceil(w * 0.65);
+    const yStart = Math.floor(h * 0.35);
+    const yEnd = Math.ceil(h * 0.65);
+    for (let y = yStart; y < yEnd; y++) {
+      for (let x = xStart; x < xEnd; x++) {
+        const p = y * w + x;
+        const lum = 0.299 * bufR[p] + 0.587 * bufG[p] + 0.114 * bufB[p];
+        samples.push({ r: bufR[p], g: bufG[p], b: bufB[p], lum });
+      }
+    }
+    if (samples.length === 0) return DEFAULT_CORNERS;
+    samples.sort((a, b) => a.lum - b.lum);
+    const ref = samples[Math.floor(samples.length * 0.75)];
+    if (ref.lum < 85) return DEFAULT_CORNERS;
+
+    // Tạo mask các pixel có màu tương đồng với nền tờ giấy
+    const isPaper = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+      const dr = Math.abs(bufR[p] - ref.r);
+      const dg = Math.abs(bufG[p] - ref.g);
+      const db = Math.abs(bufB[p] - ref.b);
+      const lum = 0.299 * bufR[p] + 0.587 * bufG[p] + 0.114 * bufB[p];
+      if (dr + dg + db < 105 && lum >= ref.lum * 0.65) {
+        isPaper[p] = 1;
+      }
+    }
+
+    // Flood fill (BFS) từ các điểm thuộc tờ giấy ở vùng trung tâm để loại bỏ mảng sáng ngoài nền
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+
+    for (let y = Math.floor(h * 0.42); y < Math.ceil(h * 0.58); y++) {
+      for (let x = Math.floor(w * 0.42); x < Math.ceil(w * 0.58); x++) {
+        const p = y * w + x;
+        if (isPaper[p] && !visited[p]) {
+          visited[p] = 1;
+          queue[tail++] = p;
+        }
+      }
+    }
+
+    if (tail === 0) return DEFAULT_CORNERS;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % w;
+      const cy = (cur / w) | 0;
+
+      if (cx > 0) {
+        const np = cur - 1;
+        if (isPaper[np] && !visited[np]) {
+          visited[np] = 1;
+          queue[tail++] = np;
+        }
+      }
+      if (cx < w - 1) {
+        const np = cur + 1;
+        if (isPaper[np] && !visited[np]) {
+          visited[np] = 1;
+          queue[tail++] = np;
+        }
+      }
+      if (cy > 0) {
+        const np = cur - w;
+        if (isPaper[np] && !visited[np]) {
+          visited[np] = 1;
+          queue[tail++] = np;
+        }
+      }
+      if (cy < h - 1) {
+        const np = cur + w;
+        if (isPaper[np] && !visited[np]) {
+          visited[np] = 1;
+          queue[tail++] = np;
+        }
+      }
+    }
+
+    // Tìm khung hình chữ nhật ôm khít vùng tờ giấy (lọc nhiễu ở mép bằng mật độ hàng/cột)
+    const rowCounts = new Int32Array(h);
+    const colCounts = new Int32Array(w);
+    let minX = w,
+      maxX = 0,
+      minY = h,
+      maxY = 0;
+
+    for (let i = 0; i < tail; i++) {
+      const p = queue[i];
+      const x = p % w;
+      const y = (p / w) | 0;
+      rowCounts[y]++;
+      colCounts[x]++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+
+    const spanW = maxX - minX + 1;
+    const spanH = maxY - minY + 1;
+    const minRowPixels = Math.max(4, Math.floor(spanW * 0.25));
+    const minColPixels = Math.max(4, Math.floor(spanH * 0.25));
+
+    let rectTop = minY;
+    while (rectTop < maxY && rowCounts[rectTop] < minRowPixels) rectTop++;
+    let rectBottom = maxY;
+    while (rectBottom > rectTop && rowCounts[rectBottom] < minRowPixels) rectBottom--;
+
+    let rectLeft = minX;
+    while (rectLeft < maxX && colCounts[rectLeft] < minColPixels) rectLeft++;
+    let rectRight = maxX;
+    while (rectRight > rectLeft && colCounts[rectRight] < minColPixels) rectRight--;
+
+    const x1 = rectLeft / (w - 1);
+    const y1 = rectTop / (h - 1);
+    const x2 = rectRight / (w - 1);
+    const y2 = rectBottom / (h - 1);
+
+    const area = (x2 - x1) * (y2 - y1);
+    if (area < 0.18 || area > 0.96) {
+      return DEFAULT_CORNERS;
+    }
+
+    return [
+      { x: x1, y: y1 },
+      { x: x2, y: y1 },
+      { x: x2, y: y2 },
+      { x: x1, y: y2 },
+    ];
+  } catch {
+    return DEFAULT_CORNERS;
+  }
 }

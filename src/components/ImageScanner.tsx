@@ -31,6 +31,7 @@ import {
   loadImageElement,
   renderRotatedCanvas,
   isFullFrameCorners,
+  detectDocumentCorners,
 } from '../utils/imageScanProcessor';
 
 interface ScanPageItem {
@@ -48,9 +49,9 @@ interface ScanPageItem {
 }
 
 const MODE_OPTIONS: { id: ScanFilterMode; label: string; desc: string }[] = [
+  { id: 'magic_color', label: 'Scan Màu (Mặc định)', desc: 'Giữ màu mực/con dấu đỏ, khử ám màu & làm trắng nền' },
   { id: 'bw', label: 'Đen trắng (Tài liệu)', desc: 'Nền trắng tinh, chữ đen sắc nét' },
   { id: 'grayscale', label: 'Xám sạch', desc: 'Khử bóng nền, giữ nét bút chì/chữ mờ' },
-  { id: 'magic_color', label: 'Màu sáng', desc: 'Giữ màu mực/dấu đỏ, nền trắng sạch' },
   { id: 'original', label: 'Ảnh gốc', desc: 'Chỉ cắt thẳng/xoay, giữ nguyên màu' },
 ];
 
@@ -63,6 +64,7 @@ export default function ImageScanner() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [lockRectangle, setLockRectangle] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cropBoxRef = useRef<HTMLDivElement>(null);
@@ -94,10 +96,10 @@ export default function ImageScanner() {
             contrast: page.contrast,
             rotation: page.rotation,
             corners: page.corners,
-            maxDimension: 1200,
+            maxDimension: 1800,
           },
           'image/jpeg',
-          0.9
+          0.93
         );
 
         if (processTokenRef.current[page.id] !== token) return;
@@ -144,6 +146,7 @@ export default function ImageScanner() {
       const newItems: ScanPageItem[] = [];
       for (const file of imageFiles) {
         const dataUrl = await readFileAsDataUrl(file);
+        const autoCorners = await detectDocumentCorners(dataUrl, 0);
         const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         newItems.push({
           id,
@@ -151,11 +154,11 @@ export default function ImageScanner() {
           originalDataUrl: dataUrl,
           rotatedPreviewUrl: dataUrl,
           scannedPreviewUrl: '',
-          mode: 'bw',
+          mode: 'magic_color',
           brightness: 0,
           contrast: 10,
           rotation: 0,
-          corners: DEFAULT_CORNERS.map((pt) => ({ ...pt })) as QuadCorners,
+          corners: autoCorners,
           isProcessing: true,
         });
       }
@@ -240,10 +243,41 @@ export default function ImageScanner() {
     const idx = draggingCornerIdx.current;
 
     updateSelectedDebounced((p) => {
-      const nextCorners = p.corners.map((pt, i) =>
-        i === idx ? { x: nx, y: ny } : { ...pt }
-      ) as QuadCorners;
-      return { ...p, corners: nextCorners };
+      if (!lockRectangle) {
+        const nextCorners = p.corners.map((pt, i) =>
+          i === idx ? { x: nx, y: ny } : { ...pt }
+        ) as QuadCorners;
+        return { ...p, corners: nextCorners };
+      }
+
+      const c = p.corners.map((pt) => ({ ...pt })) as QuadCorners;
+      const minGap = 0.05;
+      if (idx === 0) {
+        const cx = Math.min(nx, c[1].x - minGap);
+        const cy = Math.min(ny, c[3].y - minGap);
+        c[0] = { x: cx, y: cy };
+        c[1].y = cy;
+        c[3].x = cx;
+      } else if (idx === 1) {
+        const cx = Math.max(nx, c[0].x + minGap);
+        const cy = Math.min(ny, c[2].y - minGap);
+        c[1] = { x: cx, y: cy };
+        c[0].y = cy;
+        c[2].x = cx;
+      } else if (idx === 2) {
+        const cx = Math.max(nx, c[3].x + minGap);
+        const cy = Math.max(ny, c[1].y + minGap);
+        c[2] = { x: cx, y: cy };
+        c[1].x = cx;
+        c[3].y = cy;
+      } else if (idx === 3) {
+        const cx = Math.min(nx, c[2].x - minGap);
+        const cy = Math.max(ny, c[0].y + minGap);
+        c[3] = { x: cx, y: cy };
+        c[0].x = cx;
+        c[2].y = cy;
+      }
+      return { ...p, corners: c };
     });
   };
 
@@ -317,10 +351,10 @@ export default function ImageScanner() {
             contrast: p.contrast,
             rotation: p.rotation,
             corners: p.corners,
-            maxDimension: 2200,
+            maxDimension: 2600,
           },
           'image/jpeg',
-          0.92
+          0.94
         );
         highResImages.push(res);
       }
@@ -669,6 +703,55 @@ export default function ImageScanner() {
                     </div>
 
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextLock = !lockRectangle;
+                          setLockRectangle(nextLock);
+                          if (nextLock && selectedPage) {
+                            const xs = selectedPage.corners.map((pt) => pt.x);
+                            const ys = selectedPage.corners.map((pt) => pt.y);
+                            const x1 = Math.min(...xs);
+                            const x2 = Math.max(...xs);
+                            const y1 = Math.min(...ys);
+                            const y2 = Math.max(...ys);
+                            updateSelectedPage((p) => ({
+                              ...p,
+                              corners: [
+                                { x: x1, y: y1 },
+                                { x: x2, y: y1 },
+                                { x: x2, y: y2 },
+                                { x: x1, y: y2 },
+                              ],
+                            }));
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                          lockRectangle
+                            ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300'
+                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                        title="Giữ khung cắt luôn là hình chữ nhật vuông vắn"
+                      >
+                        {lockRectangle ? 'Khung chữ nhật' : '4 góc tự do'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!selectedPage) return;
+                          const detected = await detectDocumentCorners(
+                            selectedPage.originalDataUrl,
+                            selectedPage.rotation
+                          );
+                          updateSelectedPage((p) => ({ ...p, corners: detected }));
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                        title="Tự động nhận diện 4 góc trang giấy"
+                      >
+                        <Crop size={14} /> Tự cắt viền
+                      </button>
+
                       <button
                         type="button"
                         onClick={() =>
