@@ -49,13 +49,6 @@ interface ScanPageItem {
   isProcessing: boolean;
 }
 
-const MODE_OPTIONS: { id: ScanFilterMode; label: string; desc: string }[] = [
-  { id: 'magic_color', label: 'Scan Màu (Mặc định)', desc: 'Giữ màu mực/con dấu đỏ, khử ám màu & làm trắng nền' },
-  { id: 'bw', label: 'Đen trắng (Tài liệu)', desc: 'Nền trắng tinh, chữ đen sắc nét' },
-  { id: 'grayscale', label: 'Xám sạch', desc: 'Khử bóng nền, giữ nét bút chì/chữ mờ' },
-  { id: 'original', label: 'Ảnh gốc', desc: 'Chỉ cắt thẳng/xoay, giữ nguyên màu' },
-];
-
 export default function ImageScanner() {
   const [pages, setPages] = useState<ScanPageItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -691,22 +684,9 @@ export default function ImageScanner() {
                 {/* Thanh công cụ chế độ lọc & tinh chỉnh */}
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {MODE_OPTIONS.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => updateSelectedPage((p) => ({ ...p, mode: m.id }))}
-                          title={m.desc}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                            selectedPage.mode === m.id
-                              ? 'bg-teal-600 text-white shadow-xs'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 px-2.5 py-1.5 rounded-lg">
+                      <Sparkles size={13} />
+                      <span>Scan Màu (Giữ màu dấu & làm trắng nền)</span>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -837,24 +817,22 @@ export default function ImageScanner() {
                       />
                     </div>
 
-                    {selectedPage.mode === 'magic_color' && (
-                      <div className="flex items-center gap-2 flex-1 min-w-[180px]">
-                        <span className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                          Độ rực màu ({selectedPage.saturation > 0 ? `+${selectedPage.saturation}` : selectedPage.saturation})
-                        </span>
-                        <input
-                          type="range"
-                          min={-30}
-                          max={50}
-                          value={selectedPage.saturation}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            updateSelectedDebounced((p) => ({ ...p, saturation: val }));
-                          }}
-                          className="w-full accent-teal-600 cursor-pointer"
-                        />
-                      </div>
-                    )}
+                    <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        Độ rực màu ({selectedPage.saturation > 0 ? `+${selectedPage.saturation}` : selectedPage.saturation})
+                      </span>
+                      <input
+                        type="range"
+                        min={-30}
+                        max={50}
+                        value={selectedPage.saturation}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateSelectedDebounced((p) => ({ ...p, saturation: val }));
+                        }}
+                        className="w-full accent-teal-600 cursor-pointer"
+                      />
+                    </div>
 
                     <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 text-xs">
                       <button
