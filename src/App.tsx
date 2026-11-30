@@ -35,6 +35,7 @@ import { TABS, TabId } from './navigationConfig';
 // Code-splitting lazy modules for instant loading & optimal performance
 const PdfConverter = lazy(() => import('./components/PdfConverter'));
 const PdfSplitter = lazy(() => import('./components/PdfSplitter'));
+const ImageScanner = lazy(() => import('./components/ImageScanner'));
 const InfographicGenerator = lazy(() => import('./components/InfographicGenerator'));
 const MindmapGenerator = lazy(() => import('./components/MindmapGenerator'));
 const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'));
@@ -46,6 +47,7 @@ function getCategoryFromTab(tab: TabId): RibbonCategoryId {
   switch (tab) {
     case 'pdf':
     case 'pdfsplit':
+    case 'image_scan':
       return 'docs';
     case 'prompt_concept':
     case 'prompt_notebook':
@@ -207,7 +209,7 @@ export default function App() {
 
   const handleSelectCategory = (cat: RibbonCategoryId) => {
     setActiveCategory(cat);
-    if (cat === 'docs' && activeTab !== 'pdf' && activeTab !== 'pdfsplit') {
+    if (cat === 'docs' && activeTab !== 'pdf' && activeTab !== 'pdfsplit' && activeTab !== 'image_scan') {
       handleSelectTab('pdf');
     } else if (cat === 'prompt' && !['prompt_concept', 'prompt_notebook', 'prompt_poster', 'prompt_math', 'prompt_video'].includes(activeTab)) {
       handleSelectTab('prompt_concept');
@@ -481,6 +483,13 @@ export default function App() {
               {visitedTabs.has('pdfsplit') && (
                 <div className={activeTab === 'pdfsplit' ? 'block animate-fade-in' : 'hidden'}>
                   <PdfSplitter />
+                </div>
+              )}
+
+              {/* 2b. BIẾN ẢNH CHỤP THÀNH FILE SCAN (OFFLINE) */}
+              {visitedTabs.has('image_scan') && (
+                <div className={activeTab === 'image_scan' ? 'block animate-fade-in' : 'hidden'}>
+                  <ImageScanner />
                 </div>
               )}
 

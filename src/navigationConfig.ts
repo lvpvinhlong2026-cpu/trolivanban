@@ -16,12 +16,14 @@ import {
   Play,
   Film,
   Volume2,
+  ScanLine,
   type LucideIcon,
 } from 'lucide-react';
 
 export type TabId =
   | 'pdf'
   | 'pdfsplit'
+  | 'image_scan'
   | 'prompt_concept'
   | 'prompt_notebook'
   | 'prompt_poster'
@@ -65,7 +67,7 @@ export const CATEGORIES: CategoryConfig[] = [
     sub: 'Bóc tách LaTeX, OCR công thức & Tách ghép PDF',
     icon: Files,
     colorName: 'teal',
-    count: 2,
+    count: 3,
   },
   {
     id: 'prompt',
@@ -101,7 +103,7 @@ export const CATEGORIES: CategoryConfig[] = [
     sub: 'Xem toàn bộ 12 công cụ văn bản, prompt, đồ họa, video & 3D',
     icon: LayoutGrid,
     colorName: 'teal',
-    count: 12,
+    count: 13,
   },
 ];
 
@@ -128,6 +130,17 @@ export const TABS: TabConfig[] = [
     badge: 'Offline',
     badgeVariant: 'offline',
     keywords: ['pdf', 'tách', 'ghép', 'cắt trang', 'gộp file', 'xoay trang', 'tài liệu', 'đề thi', 'offline'],
+  },
+  {
+    id: 'image_scan',
+    label: 'Biến Ảnh Chụp Thành File Scan',
+    shortLabel: 'Scan Ảnh → PDF',
+    sub: 'Làm trắng nền, khử bóng, nắn thẳng 4 góc giấy & xuất PDF scan offline',
+    category: 'docs',
+    icon: ScanLine,
+    badge: 'Offline',
+    badgeVariant: 'offline',
+    keywords: ['scan', 'ảnh chụp', 'tài liệu', 'pdf', 'làm nét', 'khử bóng', 'nắn thẳng', 'camscanner', 'offline'],
   },
 
   // --- NHÓM 2: TRỢ LÝ VIẾT PROMPT AI ---

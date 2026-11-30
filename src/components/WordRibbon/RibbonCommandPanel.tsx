@@ -37,6 +37,7 @@ import {
   Palette,
   BookOpen,
   Volume2,
+  ScanLine,
 } from 'lucide-react';
 import { TabId } from '../../navigationConfig';
 import { RibbonCategoryId } from './RibbonTabStrip';
@@ -219,6 +220,17 @@ export default function RibbonCommandPanel({
                 <Scissors size={20} className={`mb-1 ${activeTab === 'pdfsplit' ? 'text-[#0F6CBD]' : 'text-indigo-600'}`} />
                 <span className="text-[11px] leading-tight">Tách & Ghép PDF</span>
                 <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Offline 100%</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('image_scan')}
+                className={largeBtnClass(activeTab === 'image_scan')}
+                title="Biến ảnh chụp tài liệu thành file Scan PDF trắng sạch, sắc nét"
+              >
+                <ScanLine size={20} className={`mb-1 ${activeTab === 'image_scan' ? 'text-[#0F6CBD]' : 'text-emerald-600'}`} />
+                <span className="text-[11px] leading-tight">Scan Ảnh</span>
+                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Thành PDF</span>
               </button>
             </div>
             <div className="text-[11px] font-normal text-[#605E5C] dark:text-slate-400 text-center pb-0.5 mt-auto">

@@ -1208,6 +1208,12 @@ export default function PdfConverter({ apiKey, model }: Props) {
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Bóc tách văn bản, công thức MathType/OMML sang LaTeX chuẩn và tự động nhúng hình ảnh vào Word (.docx)
           </p>
+          <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg px-2.5 py-1.5 mt-1.5 inline-flex items-center gap-1.5">
+            <Crop size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>Ghi chú:</strong> Hãy tự cắt ảnh ở khung bên trái rồi dán vào vị trí tương ứng ở khung bên phải trước khi tải file về máy.
+            </span>
+          </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
           <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-[#0F6CBD] dark:text-sky-300 font-semibold">
