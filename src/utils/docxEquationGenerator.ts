@@ -15,6 +15,8 @@ import {
   TableCell,
   WidthType,
   BorderStyle,
+  Tab,
+  TabStopType,
 } from 'docx';
 import { dataUrlToUint8Array } from './pdfImageExtractor';
 
@@ -74,14 +76,6 @@ const DEFAULT_FONT = 'Times New Roman';
 const DEFAULT_FONT_SIZE_PT = 13;
 
 const noneBorder = { style: BorderStyle.NONE, size: 0, color: 'auto' };
-const noBorders = {
-  top: noneBorder,
-  bottom: noneBorder,
-  left: noneBorder,
-  right: noneBorder,
-  insideHorizontal: noneBorder,
-  insideVertical: noneBorder,
-};
 const thinBorder = { style: BorderStyle.SINGLE, size: 1, color: 'CCCCCC' };
 const darkThinBorder = { style: BorderStyle.SINGLE, size: 4, color: '333333' };
 const doubleBorder = { style: BorderStyle.DOUBLE, size: 4, color: '333333' };
@@ -756,21 +750,27 @@ function estimateChoiceVisualWidth(text: string): number {
   return cleaned.replace(/\s+/g, ' ').trim().length;
 }
 
-function createChoiceTableOrParagraphs(
+function createChoiceParagraphs(
   choices: ChoiceItem[],
   choiceLayout: 'auto' | 'two_columns' | 'one_column' | 'keep',
   baseFont: string,
   baseFontSize: number,
-  lineSpacing: number
-): (Paragraph | Table)[] {
+  lineSpacing: number,
+  printableWidth: number
+): Paragraph[] {
+  const buildChoiceRuns = (c: ChoiceItem) => [
+    new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
+    ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
+  ];
+
+  const createTabRun = () =>
+    new TextRun({ children: [new Tab()], font: baseFont, size: baseFontSize });
+
   if (choiceLayout === 'keep') {
     return choices.map(
       c =>
         new Paragraph({
-          children: [
-            new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
-            ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
-          ],
+          children: buildChoiceRuns(c),
           indent: { left: 300 },
           spacing: { after: 60, line: lineSpacing },
         })
@@ -789,94 +789,51 @@ function createChoiceTableOrParagraphs(
     (choiceLayout === 'auto' && maxLen > fourColLimit && maxLen <= twoColLimit);
 
   if (shouldFourCols) {
+    const children: (TextRun | ImportedXmlComponent)[] = [];
+    choices.forEach((c, idx) => {
+      if (idx > 0) children.push(createTabRun());
+      children.push(...buildChoiceRuns(c));
+    });
+
     return [
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: noBorders,
-        rows: [
-          new TableRow({
-            children: choices.map(
-              c =>
-                new TableCell({
-                  borders: noBorders,
-                  width: { size: 25, type: WidthType.PERCENTAGE },
-                  margins: { top: 30, bottom: 30, left: 40, right: 40 },
-                  children: [
-                    new Paragraph({
-                      children: [
-                        new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
-                        ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
-                      ],
-                      spacing: { line: lineSpacing },
-                    }),
-                  ],
-                })
-            ),
-          }),
+      new Paragraph({
+        tabStops: [
+          { type: TabStopType.LEFT, position: Math.round(printableWidth * 0.25) },
+          { type: TabStopType.LEFT, position: Math.round(printableWidth * 0.5) },
+          { type: TabStopType.LEFT, position: Math.round(printableWidth * 0.75) },
         ],
+        children,
+        spacing: { after: 60, line: lineSpacing },
       }),
-      new Paragraph({ children: [], spacing: { after: 60 } }),
     ];
   }
 
   if (shouldTwoCols) {
-    return [
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: noBorders,
-        rows: [
-          new TableRow({
-            children: [choices[0], choices[1]].map(
-              c =>
-                new TableCell({
-                  borders: noBorders,
-                  width: { size: 50, type: WidthType.PERCENTAGE },
-                  margins: { top: 30, bottom: 30, left: 40, right: 40 },
-                  children: [
-                    new Paragraph({
-                      children: [
-                        new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
-                        ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
-                      ],
-                      spacing: { line: lineSpacing },
-                    }),
-                  ],
-                })
-            ),
-          }),
-          new TableRow({
-            children: [choices[2], choices[3]].map(
-              c =>
-                new TableCell({
-                  borders: noBorders,
-                  width: { size: 50, type: WidthType.PERCENTAGE },
-                  margins: { top: 30, bottom: 30, left: 40, right: 40 },
-                  children: [
-                    new Paragraph({
-                      children: [
-                        new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
-                        ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
-                      ],
-                      spacing: { line: lineSpacing },
-                    }),
-                  ],
-                })
-            ),
-          }),
-        ],
-      }),
-      new Paragraph({ children: [], spacing: { after: 60 } }),
+    const pairs: [ChoiceItem, ChoiceItem][] = [
+      [choices[0], choices[1]],
+      [choices[2], choices[3]],
     ];
+    const halfPos = Math.round(printableWidth * 0.5);
+
+    return pairs.map(
+      ([leftChoice, rightChoice]) =>
+        new Paragraph({
+          tabStops: [{ type: TabStopType.LEFT, position: halfPos }],
+          children: [
+            ...buildChoiceRuns(leftChoice),
+            createTabRun(),
+            ...buildChoiceRuns(rightChoice),
+          ],
+          spacing: { after: 60, line: lineSpacing },
+        })
+    );
   }
 
   // 1 column (4 separate indented paragraphs)
   return choices.map(
     c =>
       new Paragraph({
-        children: [
-          new TextRun({ text: `${c.key}. `, bold: true, font: baseFont, size: baseFontSize }),
-          ...parseLineWithFormulas(c.text, { font: baseFont, size: baseFontSize }),
-        ],
+        children: buildChoiceRuns(c),
         indent: { left: 300 },
         spacing: { after: 60, line: lineSpacing },
       })
@@ -902,6 +859,29 @@ export async function createDocxDocument(
   const lineSpacingMultiplier = formattingOptions?.lineSpacingMultiplier || 1.15;
   const lineSpacing = Math.round(240 * lineSpacingMultiplier);
   const choiceLayout = formattingOptions?.choiceLayout || 'auto';
+
+  // Margin Preset Mapping (dxa: 1mm ≈ 56.6929 dxa)
+  const marginPresets = {
+    exam: { top: 1134, bottom: 1134, left: 1417, right: 1134 }, // 20mm, 20mm, 25mm, 20mm (Chuẩn đề thi)
+    nd30: { top: 1134, bottom: 1134, left: 1701, right: 850 },  // 20mm, 20mm, 30mm, 15mm (Nghị định 30)
+    compact: { top: 850, bottom: 850, left: 850, right: 850 },  // 15mm, 15mm, 15mm, 15mm (Tiết kiệm giấy)
+    standard: { top: 1440, bottom: 1440, left: 1440, right: 1440 }, // 25.4mm (Chuẩn Word 1 inch)
+  };
+
+  const presetKey = formattingOptions?.marginPreset || 'exam';
+  let finalMargins = marginPresets[presetKey] || marginPresets.exam;
+
+  if (formattingOptions?.customMargins) {
+    const cm = formattingOptions.customMargins;
+    finalMargins = {
+      top: cm.topMm != null ? Math.round(cm.topMm * 56.6929) : finalMargins.top,
+      bottom: cm.bottomMm != null ? Math.round(cm.bottomMm * 56.6929) : finalMargins.bottom,
+      left: cm.leftMm != null ? Math.round(cm.leftMm * 56.6929) : finalMargins.left,
+      right: cm.rightMm != null ? Math.round(cm.rightMm * 56.6929) : finalMargins.right,
+    };
+  }
+
+  const printableWidth = 11906 - finalMargins.left - finalMargins.right;
 
   const cleanedMarkdown = safeAutoConvertMath(markdownText);
   const lines = cleanedMarkdown.split(/\r?\n/);
@@ -1173,12 +1153,13 @@ export async function createDocxDocument(
         const c3 = parseChoiceLine(lines[i + 2].trim());
         const c4 = parseChoiceLine(lines[i + 3].trim());
         if (c2 && c2.key === 'B' && c3 && c3.key === 'C' && c4 && c4.key === 'D') {
-          const elements = createChoiceTableOrParagraphs(
+          const elements = createChoiceParagraphs(
             [c1, c2, c3, c4],
             choiceLayout,
             baseFont,
             baseFontSize,
-            lineSpacing
+            lineSpacing,
+            printableWidth
           );
           docChildren.push(...elements);
           i += 4;
@@ -1192,12 +1173,13 @@ export async function createDocxDocument(
         if (ab) {
           const cd = parseTwoChoices(lines[i + 1].trim(), 'C', 'D');
           if (cd) {
-            const elements = createChoiceTableOrParagraphs(
+            const elements = createChoiceParagraphs(
               [...ab, ...cd],
               choiceLayout,
               baseFont,
               baseFontSize,
-              lineSpacing
+              lineSpacing,
+              printableWidth
             );
             docChildren.push(...elements);
             i += 2;
@@ -1209,12 +1191,13 @@ export async function createDocxDocument(
       // 3. Check for single line containing all 4 choices: A. ... B. ... C. ... D. ...
       const singleChoices = parseSingleLineFourChoices(trimmed);
       if (singleChoices) {
-        const elements = createChoiceTableOrParagraphs(
+        const elements = createChoiceParagraphs(
           singleChoices,
           choiceLayout,
           baseFont,
           baseFontSize,
-          lineSpacing
+          lineSpacing,
+          printableWidth
         );
         docChildren.push(...elements);
         i++;
@@ -1528,27 +1511,6 @@ export async function createDocxDocument(
       })
     );
     i++;
-  }
-
-  // Margin Preset Mapping (dxa: 1mm ≈ 56.6929 dxa)
-  const marginPresets = {
-    exam: { top: 1134, bottom: 1134, left: 1417, right: 1134 }, // 20mm, 20mm, 25mm, 20mm (Chuẩn đề thi)
-    nd30: { top: 1134, bottom: 1134, left: 1701, right: 850 },  // 20mm, 20mm, 30mm, 15mm (Nghị định 30)
-    compact: { top: 850, bottom: 850, left: 850, right: 850 },  // 15mm, 15mm, 15mm, 15mm (Tiết kiệm giấy)
-    standard: { top: 1440, bottom: 1440, left: 1440, right: 1440 }, // 25.4mm (Chuẩn Word 1 inch)
-  };
-
-  const presetKey = formattingOptions?.marginPreset || 'exam';
-  let finalMargins = marginPresets[presetKey] || marginPresets.exam;
-
-  if (formattingOptions?.customMargins) {
-    const cm = formattingOptions.customMargins;
-    finalMargins = {
-      top: cm.topMm != null ? Math.round(cm.topMm * 56.6929) : finalMargins.top,
-      bottom: cm.bottomMm != null ? Math.round(cm.bottomMm * 56.6929) : finalMargins.bottom,
-      left: cm.leftMm != null ? Math.round(cm.leftMm * 56.6929) : finalMargins.left,
-      right: cm.rightMm != null ? Math.round(cm.rightMm * 56.6929) : finalMargins.right,
-    };
   }
 
   return new Document({
