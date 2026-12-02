@@ -33,6 +33,7 @@ import RibbonCommandPanel from './components/WordRibbon/RibbonCommandPanel';
 import { TABS, TabId } from './navigationConfig';
 
 // Code-splitting lazy modules for instant loading & optimal performance
+const WordFormatterTool = lazy(() => import('./components/WordFormatterTool'));
 const PdfConverter = lazy(() => import('./components/PdfConverter'));
 const PdfSplitter = lazy(() => import('./components/PdfSplitter'));
 const ImageScanner = lazy(() => import('./components/ImageScanner'));
@@ -47,6 +48,7 @@ const UserGuide = lazy(() => import('./components/UserGuide'));
 
 function getCategoryFromTab(tab: TabId): RibbonCategoryId {
   switch (tab) {
+    case 'word_formatter':
     case 'pdf':
     case 'pdfsplit':
     case 'image_scan':
@@ -75,6 +77,9 @@ export default function App() {
 
   // Active tab state
   const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.includes('word-addin')) {
+      return 'word_formatter';
+    }
     const saved = localStorage.getItem('lvp_vanban_active_tab') as TabId;
     return saved && TABS.some((t) => t.id === saved) ? saved : 'pdf';
   });
@@ -213,7 +218,7 @@ export default function App() {
 
   const handleSelectCategory = (cat: RibbonCategoryId) => {
     setActiveCategory(cat);
-    if (cat === 'docs' && activeTab !== 'pdf' && activeTab !== 'pdfsplit' && activeTab !== 'image_scan') {
+    if (cat === 'docs' && activeTab !== 'word_formatter' && activeTab !== 'pdf' && activeTab !== 'pdfsplit' && activeTab !== 'image_scan') {
       handleSelectTab('pdf');
     } else if (cat === 'prompt' && !['prompt_concept', 'prompt_notebook', 'prompt_poster', 'prompt_math', 'prompt_video'].includes(activeTab)) {
       handleSelectTab('prompt_concept');
@@ -476,6 +481,13 @@ export default function App() {
             )}
 
             <Suspense fallback={<TabLoadingSkeleton />}>
+              {/* 0. HỌC MẪU & CÂN CHỈNH WORD AI */}
+              {visitedTabs.has('word_formatter') && (
+                <div className={activeTab === 'word_formatter' ? 'block animate-fade-in' : 'hidden'}>
+                  <WordFormatterTool apiKey={apiKey} model={preferredModel} />
+                </div>
+              )}
+
               {/* 1. BÓC TÁCH WORD/PDF SANG LATEX (OCR AI) */}
               {visitedTabs.has('pdf') && (
                 <div className={activeTab === 'pdf' ? 'block animate-fade-in' : 'hidden'}>

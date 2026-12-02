@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!word-addin\\.html|word-icon-.*\\.png|assets/).*)",
       "destination": "/index.html"
     }
   ]

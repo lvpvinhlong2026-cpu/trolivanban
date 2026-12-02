@@ -226,6 +226,17 @@ export default function RibbonCommandPanel({
 
               <button
                 type="button"
+                onClick={() => onSelectTab('word_formatter')}
+                className={largeBtnClass(activeTab === 'word_formatter')}
+                title="Học mẫu .docx và cân chỉnh văn bản trực tiếp trong Microsoft Word"
+              >
+                <Sparkles size={20} className={`mb-1 ${activeTab === 'word_formatter' ? 'text-[#0F6CBD]' : 'text-sky-600'}`} />
+                <span className="text-[11px] leading-tight">Cân Chỉnh Word</span>
+                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Học mẫu AI</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onSelectTab('image_scan')}
                 className={largeBtnClass(activeTab === 'image_scan')}
                 title="Biến ảnh chụp tài liệu thành file Scan PDF trắng sạch, sắc nét"

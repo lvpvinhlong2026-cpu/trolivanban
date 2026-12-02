@@ -4,10 +4,13 @@
  */
 
 import express from "express";
+import fs from "fs";
+import https from "https";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { extractDocxTemplateSpecs } from "./src/utils/docxTemplateParser.ts";
 
 dotenv.config();
 
@@ -971,6 +974,181 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
     }
   });
 
+  // =========================================================================
+  // WORD ADD-IN AI ENDPOINTS: Learn Template, Align Document, AI Quick Assist
+  // =========================================================================
+  function extractJsonFromAiText(raw: string): any {
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const candidate = fenced ? fenced[1].trim() : raw.trim();
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      const start = candidate.indexOf("{");
+      const end = candidate.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        return JSON.parse(candidate.slice(start, end + 1));
+      }
+      throw new Error("AI không trả về dữ liệu JSON hợp lệ.");
+    }
+  }
+
+  app.post("/api/word/learn-template", async (req, res) => {
+    try {
+      const { docxBase64, fileName = "mau_van_ban.docx", templateName, apiKey, model = "gemini-2.5-flash" } = req.body;
+      if (!docxBase64) {
+        return res.status(400).json({ error: "Vui lòng tải lên file .docx mẫu." });
+      }
+
+      const extracted = await extractDocxTemplateSpecs(docxBase64);
+      if (extracted.paragraphs.length === 0) {
+        return res.status(400).json({ error: "File .docx mẫu không có đoạn văn bản nào để học." });
+      }
+
+      const prompt = `Bạn là Chuyên gia Thể thức Văn bản & Thiết kế Mẫu Microsoft Word.
+Dưới đây là thông số định dạng thực tế được trích xuất trực tiếp từ XML của file mẫu "${fileName}":
+
+[PAGE SETUP]:
+${JSON.stringify(extracted.pageSetup)}
+
+[DANH SÁCH CÁC ĐOẠN VĂN BẢN MẪU]:
+${JSON.stringify(extracted.paragraphs, null, 2)}
+
+NHIỆM VỤ:
+Hãy phân tích cấu trúc ngữ nghĩa của văn bản mẫu trên và tổng hợp thành một "Hồ sơ mẫu" (Template Profile) dưới dạng JSON chuẩn.
+Gom các đoạn văn cùng vai trò (ví dụ: Quốc hiệu, Tiêu ngữ, Cơ quan ban hành, Tên loại văn bản, Trích yếu, Đề mục lớn, Đề mục nhỏ, Nội dung chính, Câu hỏi, Đáp án, Nơi nhận, Chức vụ ký, Người ký...) thành các role duy nhất, GIỮ NGUYÊN chính xác các thông số fontName, fontSizePt, bold, italic, underline, alignment, lineSpacing, spaceBeforePt, spaceAfterPt, firstLineIndentCm đã đo được từ XML (nếu đoạn mẫu thiếu thông số nào thì điền giá trị hợp lý như Times New Roman, 13 hoặc 14, lineSpacing 1.15).
+
+BẮT BUỘC TRẢ VỀ DUY NHẤT 1 KHỐI JSON THEO SCHEMA SAU (không thêm giải thích ngoài JSON):
+{
+  "name": "${(templateName || fileName.replace(/\.docx$/i, "")).replace(/"/g, '\\"')}",
+  "description": "Mô tả ngắn gọn loại văn bản và phong cách của mẫu này",
+  "pageSetup": {
+    "pageSize": "A4",
+    "marginTopMm": ${extracted.pageSetup.marginTopMm},
+    "marginRightMm": ${extracted.pageSetup.marginRightMm},
+    "marginBottomMm": ${extracted.pageSetup.marginBottomMm},
+    "marginLeftMm": ${extracted.pageSetup.marginLeftMm}
+  },
+  "roles": [
+    {
+      "roleId": "ten_role_snake_case",
+      "label": "Tên hiển thị tiếng Việt",
+      "description": "Mô tả ngắn để AI nhận diện đoạn văn nào thuộc role này",
+      "fontName": "Times New Roman",
+      "fontSizePt": 14,
+      "bold": false,
+      "italic": false,
+      "underline": false,
+      "uppercase": false,
+      "alignment": "justify",
+      "lineSpacing": 1.15,
+      "spaceBeforePt": 0,
+      "spaceAfterPt": 6,
+      "firstLineIndentCm": 1.0
+    }
+  ]
+}`;
+
+      const aiRes = await generateWithAutoFallback(apiKey, model, prompt, 0.2, 1);
+      const parsed = extractJsonFromAiText(aiRes.text);
+      const profile = {
+        id: `tpl_${Date.now()}`,
+        name: parsed.name || templateName || fileName.replace(/\.docx$/i, ""),
+        description: parsed.description || "Mẫu văn bản học từ file .docx",
+        sourceFileName: fileName,
+        createdAt: new Date().toISOString(),
+        pageSetup: parsed.pageSetup || extracted.pageSetup,
+        roles: Array.isArray(parsed.roles) ? parsed.roles : [],
+      };
+
+      return res.json({ profile, extractedCount: extracted.paragraphs.length });
+    } catch (error: any) {
+      console.error("Word Learn Template Error:", error);
+      return res.status(500).json({ error: error?.message || "Lỗi phân tích file mẫu .docx." });
+    }
+  });
+
+  app.post("/api/word/align-document", async (req, res) => {
+    try {
+      const { paragraphs, profile, apiKey, model = "gemini-2.5-flash" } = req.body;
+      if (!Array.isArray(paragraphs) || paragraphs.length === 0) {
+        return res.status(400).json({ error: "Không có đoạn văn bản nào trong tài liệu Word." });
+      }
+      if (!profile || !Array.isArray(profile.roles) || profile.roles.length === 0) {
+        return res.status(400).json({ error: "Hồ sơ mẫu không hợp lệ." });
+      }
+
+      const rolesSummary = profile.roles.map((r: any) => ({
+        roleId: r.roleId,
+        label: r.label,
+        description: r.description || "",
+      }));
+
+      // Xử lý theo lô tối đa 120 đoạn mỗi lượt để không bị tràn context
+      const compactParagraphs = paragraphs.slice(0, 150).map((p: any) => ({
+        index: p.index,
+        inTable: Boolean(p.inTable),
+        text: String(p.text || "").slice(0, 180),
+      }));
+
+      const prompt = `Bạn là Chuyên gia Cân chỉnh Thể thức Văn bản Microsoft Word.
+Hãy phân loại từng đoạn văn bản trong tài liệu hiện tại vào đúng "roleId" của mẫu "${profile.name}".
+
+[DANH SÁCH ROLE CỦA MẪU]:
+${JSON.stringify(rolesSummary, null, 2)}
+
+[CÁC ĐOẠN VĂN BẢN CẦN PHÂN LOẠI]:
+${JSON.stringify(compactParagraphs, null, 2)}
+
+QUY TẮC:
+- Mỗi đoạn (theo "index") chỉ gán 1 "roleId" phù hợp nhất từ danh sách trên.
+- Nếu không chắc chắn đoạn nội dung thường thuộc loại đặc biệt nào, hãy gán vào role nội dung chính (như "noi_dung" hoặc "cau_hoi" tùy mẫu).
+- BẮT BUỘC TRẢ VỀ DUY NHẤT 1 KHỐI JSON:
+{
+  "assignments": [
+    { "index": 0, "roleId": "..." }
+  ]
+}`;
+
+      const aiRes = await generateWithAutoFallback(apiKey, model, prompt, 0.1, 1);
+      const parsed = extractJsonFromAiText(aiRes.text);
+      const assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
+
+      return res.json({ assignments });
+    } catch (error: any) {
+      console.error("Word Align Document Error:", error);
+      return res.status(500).json({ error: error?.message || "Lỗi phân loại văn bản với AI." });
+    }
+  });
+
+  app.post("/api/word/ai-assist", async (req, res) => {
+    try {
+      const { text, action = "formalize", customInstruction = "", apiKey, model = "gemini-2.5-flash" } = req.body;
+      if (!text || !String(text).trim()) {
+        return res.status(400).json({ error: "Vui lòng chọn hoặc nhập đoạn văn bản cần xử lý." });
+      }
+
+      const actionPrompts: Record<string, string> = {
+        fix_spelling:
+          "Hãy sửa toàn bộ lỗi chính tả, dấu câu, lỗi đánh máy và diễn đạt lủng củng của đoạn văn bản sau, giữ nguyên ý nghĩa và giọng văn gốc. Chỉ trả về văn bản đã sửa, không giải thích thêm.",
+        formalize:
+          "Hãy viết lại đoạn văn bản sau theo văn phong hành chính công vụ / sư phạm trang trọng, chuẩn mực tiếng Việt. Chỉ trả về văn bản đã viết lại, không giải thích thêm.",
+        summarize:
+          "Hãy tóm tắt ngắn gọn, súc tích những ý chính của đoạn văn bản sau bằng tiếng Việt. Chỉ trả về nội dung tóm tắt.",
+        to_mcq:
+          "Từ nội dung sau, hãy tạo 2 câu hỏi trắc nghiệm 4 lựa chọn (A, B, C, D) chuẩn sư phạm kèm đáp án đúng ở cuối. Trình bày sạch sẽ để dán thẳng vào Word.",
+        custom: customInstruction || "Hãy xử lý đoạn văn bản sau theo yêu cầu một cách chuẩn xác:",
+      };
+
+      const instruction = actionPrompts[action] || actionPrompts.formalize;
+      const fullPrompt = `${instruction}\n\n---\n${String(text).trim()}`;
+      const aiRes = await generateWithAutoFallback(apiKey, model, fullPrompt, 0.5, 1);
+      return res.json({ result: aiRes.text });
+    } catch (error: any) {
+      console.error("Word AI Assist Error:", error);
+      return res.status(500).json({ error: error?.message || "Lỗi xử lý AI." });
+    }
+  });
+
   // Khi được đóng gói bằng pkg, __dirname sẽ trỏ tới thư mục ảo chứa snapshot
   const isPkg = typeof process !== 'undefined' && 'pkg' in process;
   if (isPkg) {
@@ -1011,6 +1189,24 @@ ${contextSuggestion ? `6. YÊU CẦU ĐẶC BIỆT TỪ GIÁO VIÊN: ${contextSu
       require('child_process').exec(cmd);
     }
   });
+
+  // Khởi chạy thêm HTTPS server (mặc định cổng 3443) để Microsoft Word Add-in kết nối bảo mật
+  const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443;
+  const certPath = path.join(process.cwd(), "certs", "localhost.crt");
+  const keyPath = path.join(process.cwd(), "certs", "localhost.key");
+  if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
+    try {
+      const sslOptions = {
+        key: fs.readFileSync(keyPath),
+        cert: fs.readFileSync(certPath),
+      };
+      https.createServer(sslOptions, app).listen(HTTPS_PORT, "0.0.0.0", () => {
+        console.log(`Word Add-in HTTPS Server is running at https://localhost:${HTTPS_PORT}`);
+      });
+    } catch (sslErr) {
+      console.warn("Không thể khởi động HTTPS server cho Word Add-in:", sslErr);
+    }
+  }
 }
 
 startServer().catch((err) => {

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 
 export type TabId =
+  | 'word_formatter'
   | 'pdf'
   | 'pdfsplit'
   | 'image_scan'
@@ -113,6 +114,17 @@ export const CATEGORIES: CategoryConfig[] = [
 
 export const TABS: TabConfig[] = [
   // --- NHÓM 1: VĂN BẢN & PDF ---
+  {
+    id: 'word_formatter',
+    label: 'Học Mẫu & Cân Chỉnh Word AI',
+    shortLabel: 'Cân Chỉnh Word',
+    sub: 'Tải mẫu .docx cho AI học và tự động cân chỉnh văn bản trực tiếp trong Word',
+    category: 'docs',
+    icon: Sparkles,
+    badge: 'Word AI',
+    badgeVariant: 'ai',
+    keywords: ['word', 'cân chỉnh', 'mẫu', 'nghị định 30', 'định dạng', 'add-in', 'ai', 'soạn thảo'],
+  },
   {
     id: 'pdf',
     label: 'Bóc tách PDF/Word sang LaTeX',
