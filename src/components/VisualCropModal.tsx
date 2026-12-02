@@ -9,6 +9,7 @@ interface VisualCropModalProps {
   initialTargetId?: string;
   initialPage?: number;
   existingImages?: ExtractedPdfImage[];
+  cropOnly?: boolean;
   onSaveCrop: (dataUrl: string, targetId: string, label: string, pageNumber: number) => void;
 }
 
@@ -19,6 +20,7 @@ export default function VisualCropModal({
   initialTargetId = 'image_1',
   initialPage = 1,
   existingImages = [],
+  cropOnly = false,
   onSaveCrop,
 }: VisualCropModalProps) {
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
@@ -328,35 +330,41 @@ export default function VisualCropModal({
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {previewDataUrl
-                  ? 'Hãy gán mã ảnh (ID) để chèn đúng vị trí vào đề thi'
-                  : 'Nhấp giữ chuột trái và kéo một hình chữ nhật bao quanh đồ thị'}
+                  ? cropOnly
+                    ? 'Nhấn "Áp dụng ảnh đã cắt" để cập nhật vùng ảnh này'
+                    : 'Hãy gán mã ảnh (ID) để chèn đúng vị trí vào đề thi'
+                  : 'Nhấp giữ chuột trái và kéo một hình chữ nhật bao quanh vùng cần cắt'}
               </p>
             </div>
           </div>
 
           {/* Right: Target ID selector & Save button */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Mã ảnh:</span>
-              <input
-                type="text"
-                value={targetId}
-                onChange={(e) => handleTargetIdChange(e.target.value)}
-                placeholder="Ví dụ: image_1, image_5"
-                className="w-24 text-xs font-bold font-mono px-2 py-1 bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 rounded border border-slate-200 dark:border-slate-600 focus:outline-hidden focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
+            {!cropOnly && (
+              <>
+                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Mã ảnh:</span>
+                  <input
+                    type="text"
+                    value={targetId}
+                    onChange={(e) => handleTargetIdChange(e.target.value)}
+                    placeholder="Ví dụ: image_1, image_5"
+                    className="w-24 text-xs font-bold font-mono px-2 py-1 bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 rounded border border-slate-200 dark:border-slate-600 focus:outline-hidden focus:ring-1 focus:ring-teal-500"
+                  />
+                </div>
 
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Nhãn:</span>
-              <input
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="Hình 1"
-                className="w-20 text-xs px-2 py-1 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded border border-slate-200 dark:border-slate-600 focus:outline-hidden focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
+                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Nhãn:</span>
+                  <input
+                    type="text"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Hình 1"
+                    className="w-20 text-xs px-2 py-1 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded border border-slate-200 dark:border-slate-600 focus:outline-hidden focus:ring-1 focus:ring-teal-500"
+                  />
+                </div>
+              </>
+            )}
 
             <button
               type="button"
@@ -377,7 +385,7 @@ export default function VisualCropModal({
               }`}
             >
               <Check size={15} />
-              Lưu & Nhúng vào đề
+              {cropOnly ? 'Áp dụng ảnh đã cắt' : 'Lưu & Nhúng vào đề'}
             </button>
           </div>
         </div>

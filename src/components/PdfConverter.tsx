@@ -15,6 +15,9 @@ import {
   Copy,
   Trash2,
   Crop,
+  ClipboardPaste,
+  X,
+  Plus,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import EditorToolbar from './EditorToolbar';
@@ -136,6 +139,13 @@ export default function PdfConverter({ apiKey, model }: Props) {
   const [cropTargetId, setCropTargetId] = useState('image_1');
   const [cropPage, setCropPage] = useState(1);
   const [pendingClipImage, setPendingClipImage] = useState<PendingClipImage | null>(null);
+
+  // Pre-extraction input image previews & crop state
+  const [inputImagePreviews, setInputImagePreviews] = useState<Record<number, string>>({});
+  const [inputCropState, setInputCropState] = useState<{
+    fileIndex: number;
+    canvases: HTMLCanvasElement[];
+  } | null>(null);
 
   // Word export formatting options state (persisted to localStorage)
   const [showWordSettings, setShowWordSettings] = useState(false);
@@ -452,25 +462,74 @@ export default function PdfConverter({ apiKey, model }: Props) {
     setPendingClipImage({ id, label, dataUrl });
   };
 
+  const isImageFile = (f: File) =>
+    f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name);
+
+  const filesRef = useRef<File[]>([]);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+
+  // Generate object URLs for image file thumbnails
+  useEffect(() => {
+    const urls: Record<number, string> = {};
+    const created: string[] = [];
+    files.forEach((f, idx) => {
+      if (isImageFile(f)) {
+        const url = URL.createObjectURL(f);
+        urls[idx] = url;
+        created.push(url);
+      }
+    });
+    setInputImagePreviews(urls);
+    return () => {
+      created.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [files]);
+
+  const addInputFiles = (incomingFiles: File[], append: boolean = true, successMsg?: string) => {
+    const validTypes = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/png',
+      'image/jpeg',
+      'image/jpg',
+      'image/webp',
+    ];
+
+    const filteredFiles: File[] = incomingFiles.filter((f) => {
+      const ext = f.name.toLowerCase();
+      return (
+        validTypes.includes(f.type) ||
+        ext.endsWith('.docx') ||
+        ext.endsWith('.pdf') ||
+        ext.endsWith('.png') ||
+        ext.endsWith('.jpg') ||
+        ext.endsWith('.jpeg') ||
+        ext.endsWith('.webp')
+      );
+    });
+
+    if (filteredFiles.length === 0) {
+      setError('Vui lòng chọn file PDF, Word (.docx) hoặc Ảnh (PNG/JPG/WebP).');
+      return;
+    }
+
+    const nextFiles = append && filesRef.current.length > 0
+      ? [...filesRef.current, ...filteredFiles]
+      : filteredFiles;
+
+    setFiles(nextFiles);
+    setError('');
+    setSuccess(successMsg || '');
+    setResultText('');
+    preparePageCanvasesAndImages(nextFiles);
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const selectedFiles: File[] = Array.from(e.target.files);
-      const validTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/png', 'image/jpeg', 'image/jpg'];
-
-      const filteredFiles: File[] = selectedFiles.filter(f => {
-        const ext = f.name.toLowerCase();
-        return validTypes.includes(f.type) || ext.endsWith('.docx') || ext.endsWith('.pdf') || ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg');
-      });
-
-      if (filteredFiles.length === 0) {
-        setError('Vui lòng chọn file PDF, Word (.docx) hoặc Ảnh (PNG/JPG).');
-        return;
-      }
-      setFiles(filteredFiles);
-      setError('');
-      setSuccess('');
-      setResultText('');
-      preparePageCanvasesAndImages(filteredFiles);
+      addInputFiles(Array.from(e.target.files), true);
+      e.target.value = '';
     }
   };
 
@@ -481,23 +540,149 @@ export default function PdfConverter({ apiKey, model }: Props) {
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const selectedFiles: File[] = Array.from(e.dataTransfer.files);
-      const validTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/png', 'image/jpeg', 'image/jpg'];
+      addInputFiles(Array.from(e.dataTransfer.files), true);
+    }
+  };
 
-      const filteredFiles: File[] = selectedFiles.filter(f => {
-        const ext = f.name.toLowerCase();
-        return validTypes.includes(f.type) || ext.endsWith('.docx') || ext.endsWith('.pdf') || ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg');
-      });
+  const normalizePastedImageFile = (file: File, index: number): File => {
+    const ext = file.type.includes('jpeg') || file.type.includes('jpg')
+      ? 'jpg'
+      : file.type.includes('webp')
+      ? 'webp'
+      : 'png';
+    const hasGenericName = !file.name || file.name === 'image.png' || file.name === 'blob';
+    const name = hasGenericName
+      ? `anh_dan_${new Date().toISOString().slice(11, 19).replace(/:/g, '')}_${index + 1}.${ext}`
+      : file.name;
+    return new File([file], name, { type: file.type || 'image/png' });
+  };
 
-      if (filteredFiles.length === 0) {
-        setError('Vui lòng chọn file PDF, Word (.docx) hoặc Ảnh (PNG/JPG).');
+  // Hỗ trợ dán ảnh trực tiếp bằng Ctrl+V khi chưa xuất kết quả
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (resultText || isCropModalOpen || inputCropState || showWordSettings || isProcessing) {
         return;
       }
-      setFiles(filteredFiles);
+      const activeEl = document.activeElement as HTMLElement | null;
+      const activeTag = (activeEl?.tagName || '').toLowerCase();
+      if (activeTag === 'input' || activeTag === 'textarea' || activeEl?.isContentEditable) {
+        return;
+      }
+
+      const pastedImages: File[] = [];
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith('image/')) {
+            const f = items[i].getAsFile();
+            if (f) pastedImages.push(normalizePastedImageFile(f, pastedImages.length));
+          }
+        }
+      }
+      if (pastedImages.length === 0 && e.clipboardData?.files) {
+        const fallbackFiles = Array.from(e.clipboardData.files).filter((f) => isImageFile(f));
+        fallbackFiles.forEach((f, idx) => pastedImages.push(normalizePastedImageFile(f, idx)));
+      }
+
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        addInputFiles(
+          pastedImages,
+          true,
+          `Đã dán trực tiếp ${pastedImages.length} ảnh từ Clipboard!`
+        );
+      }
+    };
+
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [resultText, isCropModalOpen, inputCropState, showWordSettings, isProcessing]);
+
+  const handlePasteFromClipboardButton = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+        setError('Trình duyệt không hỗ trợ đọc ảnh bằng nút bấm. Hãy nhấn Ctrl+V trực tiếp vào khung này.');
+        return;
+      }
+      const clipboardItems = await navigator.clipboard.read();
+      const pastedImages: File[] = [];
+      for (const item of clipboardItems) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const ext = imgType.includes('jpeg') ? 'jpg' : imgType.includes('webp') ? 'webp' : 'png';
+          const file = new File(
+            [blob],
+            `anh_dan_${new Date().toISOString().slice(11, 19).replace(/:/g, '')}_${pastedImages.length + 1}.${ext}`,
+            { type: imgType }
+          );
+          pastedImages.push(file);
+        }
+      }
+      if (pastedImages.length === 0) {
+        setError('Clipboard hiện chưa có ảnh. Hãy chụp/cắt ảnh (Win+Shift+S) hoặc copy ảnh rồi dán lại.');
+        return;
+      }
+      addInputFiles(
+        pastedImages,
+        true,
+        `Đã dán trực tiếp ${pastedImages.length} ảnh từ Clipboard!`
+      );
+    } catch {
+      setError('Trình duyệt chưa cấp quyền đọc Clipboard. Hãy nhấn Ctrl+V trực tiếp trên bàn phím để dán ảnh.');
+    }
+  };
+
+  const handleRemoveInputFile = (indexToRemove: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextFiles = files.filter((_, idx) => idx !== indexToRemove);
+    if (nextFiles.length === 0) {
+      handleReset();
+      return;
+    }
+    setFiles(nextFiles);
+    setError('');
+    setSuccess('');
+    setResultText('');
+    preparePageCanvasesAndImages(nextFiles);
+  };
+
+  const handleOpenInputImageCrop = async (index: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const targetFile = files[index];
+    if (!targetFile || !isImageFile(targetFile)) return;
+    try {
+      const canvas = await renderImageFileToCanvas(targetFile);
+      setInputCropState({ fileIndex: index, canvases: [canvas] });
+    } catch {
+      setError('Không thể mở trình cắt cho ảnh này.');
+    }
+  };
+
+  const handleSaveInputImageCrop = async (dataUrl: string) => {
+    if (!inputCropState) return;
+    const { fileIndex } = inputCropState;
+    const originalFile = files[fileIndex];
+    if (!originalFile) {
+      setInputCropState(null);
+      return;
+    }
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const baseName = originalFile.name.replace(/\.[^/.]+$/, '');
+      const croppedFile = new File([blob], `${baseName}_cat.png`, { type: 'image/png' });
+      const nextFiles = files.map((f, idx) => (idx === fileIndex ? croppedFile : f));
+      setFiles(nextFiles);
       setError('');
-      setSuccess('');
+      setSuccess('Đã cắt gọn ảnh thành công!');
       setResultText('');
-      preparePageCanvasesAndImages(filteredFiles);
+      preparePageCanvasesAndImages(nextFiles);
+    } catch {
+      setError('Không thể lưu ảnh đã cắt.');
+    } finally {
+      setInputCropState(null);
     }
   };
 
@@ -514,6 +699,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
     setImageMap({});
     setCopiedImageId(null);
     setPendingClipImage(null);
+    setInputCropState(null);
     pageCanvasesRef.current = [];
     setPageCanvases([]);
     extractedImagesRef.current = [];
@@ -1239,46 +1425,152 @@ export default function PdfConverter({ apiKey, model }: Props) {
           <input
             type="file"
             multiple
-            accept="application/pdf,.docx,image/png,image/jpeg,image/jpg"
+            accept="application/pdf,.docx,image/png,image/jpeg,image/jpg,image/webp"
             className="hidden"
             ref={fileInputRef}
             onChange={handleFileChange}
           />
 
           {files.length === 0 ? (
-            <div className="flex flex-col items-center justify-center cursor-pointer w-full py-1" onClick={() => fileInputRef.current?.click()}>
+            <div className="flex flex-col items-center justify-center cursor-pointer w-full py-1.5" onClick={() => fileInputRef.current?.click()}>
               <div className="w-11 h-11 bg-teal-100 dark:bg-teal-900/40 text-teal-600 rounded-full flex items-center justify-center mb-2.5">
                 <Upload size={22} />
               </div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-700 dark:text-slate-200">Kéo thả các file PDF, Word hoặc Ảnh vào đây</h3>
-              <p className="text-slate-400 text-xs mt-0.5">Hỗ trợ tải lên nhiều file ảnh cùng lúc</p>
+              <h3 className="text-sm sm:text-base font-bold text-slate-700 dark:text-slate-200">
+                Kéo thả, Chọn file hoặc Dán ảnh (Ctrl+V) vào đây
+              </h3>
+              <p className="text-slate-400 text-xs mt-0.5">
+                Hỗ trợ tải lên nhiều file PDF, Word, Ảnh hoặc cắt dán ảnh trực tiếp từ màn hình
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-500 hover:text-teal-600 dark:hover:text-teal-400 shadow-xs transition cursor-pointer"
+                >
+                  <Upload size={13} />
+                  Chọn file
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePasteFromClipboardButton}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                >
+                  <ClipboardPaste size={13} />
+                  Dán ảnh trực tiếp (Ctrl+V)
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
-              <div className="flex flex-wrap items-center gap-2">
-                {files.slice(0, 3).map((f, i) => (
-                  <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-xs shadow-xs">
-                    <FileText size={13} className="text-teal-600 shrink-0" />
-                    <span className="truncate max-w-[160px] text-slate-700 dark:text-slate-300 font-medium">{f.name}</span>
-                  </div>
-                ))}
-                {files.length > 3 && (
-                  <div className="flex items-center justify-center px-2.5 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs text-slate-600 dark:text-slate-300 font-medium">
-                    +{files.length - 3} file khác
-                  </div>
-                )}
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 ml-1">
-                  ({files.length} file)
-                </span>
+            <div className="flex flex-col gap-3 w-full">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {files.map((f, i) => {
+                  const previewUrl = inputImagePreviews[i];
+                  return previewUrl ? (
+                    <div
+                      key={`${f.name}-${i}`}
+                      className="group relative flex items-center gap-2 p-1.5 pr-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl shadow-xs"
+                    >
+                      <img
+                        src={previewUrl}
+                        alt={f.name}
+                        className="w-12 h-12 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100"
+                      />
+                      <div className="flex flex-col min-w-0 max-w-[130px]">
+                        <span className="truncate text-xs text-slate-700 dark:text-slate-200 font-medium" title={f.name}>
+                          {f.name}
+                        </span>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenInputImageCrop(i, e)}
+                            disabled={isProcessing}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 text-[11px] font-semibold transition cursor-pointer"
+                            title="Cắt gọn vùng ảnh này trước khi trích xuất"
+                          >
+                            <Crop size={11} />
+                            Cắt ảnh
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => handleRemoveInputFile(i, e)}
+                        disabled={isProcessing}
+                        className="p-1 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition cursor-pointer"
+                        title="Xóa ảnh này"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={`${f.name}-${i}`}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl text-xs shadow-xs"
+                    >
+                      <FileText size={14} className="text-teal-600 shrink-0" />
+                      <span className="truncate max-w-[160px] text-slate-700 dark:text-slate-300 font-medium" title={f.name}>
+                        {f.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleRemoveInputFile(i, e)}
+                        disabled={isProcessing}
+                        className="ml-0.5 p-0.5 text-slate-400 hover:text-red-500 rounded transition cursor-pointer"
+                        title="Xóa file này"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
 
-              <button
-                onClick={handleReset}
-                className="text-xs font-semibold text-slate-500 hover:text-red-500 transition-colors cursor-pointer px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
-                disabled={isProcessing}
-              >
-                Huỷ bỏ / Chọn file khác
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-teal-200/70 dark:border-teal-800/50">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Đã chọn {files.length} file
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+                    (Nhấn Ctrl+V để dán thêm ảnh)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    disabled={isProcessing}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-500 hover:text-teal-600 transition cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    Thêm file
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePasteFromClipboardButton}
+                    disabled={isProcessing}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
+                  >
+                    <ClipboardPaste size={12} />
+                    Dán thêm ảnh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="text-xs font-semibold text-slate-500 hover:text-red-500 transition-colors cursor-pointer px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
+                    disabled={isProcessing}
+                  >
+                    Huỷ bỏ
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1573,6 +1865,16 @@ export default function PdfConverter({ apiKey, model }: Props) {
         initialPage={cropPage}
         existingImages={extractedImages}
         onSaveCrop={handleSaveCrop}
+      />
+
+      {/* MODAL CẮT ẢNH ĐẦU VÀO TRƯỚC KHI TRÍCH XUẤT */}
+      <VisualCropModal
+        isOpen={Boolean(inputCropState)}
+        onClose={() => setInputCropState(null)}
+        pageCanvases={inputCropState?.canvases || []}
+        initialPage={1}
+        cropOnly={true}
+        onSaveCrop={(dataUrl) => handleSaveInputImageCrop(dataUrl)}
       />
     </div>
   );
