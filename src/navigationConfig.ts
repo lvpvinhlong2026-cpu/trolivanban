@@ -32,8 +32,6 @@ export type TabId =
   | 'prompt_math'
   | 'prompt_video'
   | 'mindmap'
-  | 'prob_tree'
-  | 'analysis_tree'
   | 'infographic'
   | 'video_merge'
   | 'tts'
@@ -215,28 +213,6 @@ export const TABS: TabConfig[] = [
     badge: 'Markmap',
     badgeVariant: 'ai',
     keywords: ['sơ đồ', 'tư duy', 'mindmap', 'markmap', 'bài học', 'tóm tắt', 'kiến thức', 'cấu trúc', 'cây', 'pdf'],
-  },
-  {
-    id: 'prob_tree',
-    label: 'Sơ đồ Hình Cây Xác Suất',
-    shortLabel: 'Sơ đồ Hình Cây',
-    sub: 'Vẽ sơ đồ cây xác suất tùy chỉnh, sửa công thức LaTeX trực tiếp & xuất ảnh PNG',
-    category: 'visual',
-    icon: GitBranch,
-    badge: 'Offline',
-    badgeVariant: 'offline',
-    keywords: ['sơ đồ cây', 'hình cây', 'xác suất', 'toán', 'latex', 'biến cố', 'nhánh', 'bayes', 'offline'],
-  },
-  {
-    id: 'analysis_tree',
-    label: 'Sơ đồ phân tích đi xuống',
-    shortLabel: 'Sơ đồ phân tích',
-    sub: 'Vẽ sơ đồ phân tích chứng minh đi xuống, sửa văn bản & công thức toán trực tiếp',
-    category: 'visual',
-    icon: Workflow,
-    badge: 'Offline',
-    badgeVariant: 'offline',
-    keywords: ['sơ đồ phân tích', 'đi xuống', 'chứng minh', 'vuông góc', 'hình học', 'latex', 'lí do', 'offline'],
   },
   {
     id: 'infographic',

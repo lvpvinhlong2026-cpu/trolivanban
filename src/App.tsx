@@ -38,8 +38,6 @@ const PdfSplitter = lazy(() => import('./components/PdfSplitter'));
 const ImageScanner = lazy(() => import('./components/ImageScanner'));
 const InfographicGenerator = lazy(() => import('./components/InfographicGenerator'));
 const MindmapGenerator = lazy(() => import('./components/MindmapGenerator'));
-const ProbabilityTreeEditor = lazy(() => import('./components/ProbabilityTreeEditor'));
-const AnalysisTreeEditor = lazy(() => import('./components/AnalysisTreeEditor'));
 const PromptAssistantView = lazy(() => import('./components/PromptAssistantView'));
 const VideoMergerTool = lazy(() => import('./components/VideoMergerTool'));
 const TextToSpeechTool = lazy(() => import('./components/TextToSpeechTool'));
@@ -58,8 +56,6 @@ function getCategoryFromTab(tab: TabId): RibbonCategoryId {
     case 'prompt_video':
       return 'prompt';
     case 'mindmap':
-    case 'prob_tree':
-    case 'analysis_tree':
     case 'infographic':
     case 'video_merge':
     case 'tts':
@@ -536,20 +532,6 @@ export default function App() {
               {visitedTabs.has('mindmap') && (
                 <div className={activeTab === 'mindmap' ? 'block animate-fade-in' : 'hidden'}>
                   <MindmapGenerator apiKey={apiKey} model={preferredModel} />
-                </div>
-              )}
-
-              {/* 6B. SƠ ĐỒ HÌNH CÂY XÁC SUẤT */}
-              {visitedTabs.has('prob_tree') && (
-                <div className={activeTab === 'prob_tree' ? 'block animate-fade-in' : 'hidden'}>
-                  <ProbabilityTreeEditor />
-                </div>
-              )}
-
-              {/* 6C. SƠ ĐỒ PHÂN TÍCH ĐI XUỐNG */}
-              {visitedTabs.has('analysis_tree') && (
-                <div className={activeTab === 'analysis_tree' ? 'block animate-fade-in' : 'hidden'}>
-                  <AnalysisTreeEditor />
                 </div>
               )}
 

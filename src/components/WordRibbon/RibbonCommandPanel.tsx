@@ -562,28 +562,6 @@ export default function RibbonCommandPanel({
 
               <button
                 type="button"
-                onClick={() => onSelectTab('prob_tree')}
-                className={largeBtnClass(activeTab === 'prob_tree')}
-                title="Vẽ sơ đồ hình cây xác suất, sửa công thức toán trực tiếp"
-              >
-                <GitBranch size={20} className={`mb-1 ${activeTab === 'prob_tree' ? 'text-[#0F6CBD]' : 'text-emerald-600'}`} />
-                <span className="text-[11px] leading-tight">Sơ Đồ Hình Cây</span>
-                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Xác suất LaTeX</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectTab('analysis_tree')}
-                className={largeBtnClass(activeTab === 'analysis_tree')}
-                title="Sơ đồ phân tích đi xuống (chứng minh, sửa công thức toán trực tiếp)"
-              >
-                <Workflow size={20} className={`mb-1 ${activeTab === 'analysis_tree' ? 'text-[#0F6CBD]' : 'text-sky-600'}`} />
-                <span className="text-[11px] leading-tight">Phân Tích Đi Xuống</span>
-                <span className="text-[9px] text-[#605E5C] dark:text-slate-400 font-normal">Sơ đồ chứng minh</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => onSelectTab('infographic')}
                 className={largeBtnClass(activeTab === 'infographic')}
                 title="Tạo infographic tóm tắt bài giảng trực quan"
