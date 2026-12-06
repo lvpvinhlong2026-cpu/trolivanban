@@ -1397,7 +1397,7 @@ export default function PdfConverter({ apiKey, model }: Props) {
           <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg px-2.5 py-1.5 mt-1.5 inline-flex items-center gap-1.5">
             <Crop size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
-              <strong>Ghi chú:</strong> Hãy tự cắt ảnh ở khung bên trái rồi dán vào vị trí tương ứng ở khung bên phải trước khi tải file về máy.
+              <strong>Ghi chú:</strong> Ở cột bên trái giữ chuột trái tạo khung chữ nhật và dán vào hình ở cột phải nếu AI cắt hình không đúng.
             </span>
           </p>
         </div>

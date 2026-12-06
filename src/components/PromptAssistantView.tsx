@@ -27,7 +27,9 @@ import {
   Palette,
   LayoutTemplate,
   Film,
-  Lock
+  Lock,
+  ClipboardPaste,
+  X
 } from 'lucide-react';
 import MathIllustrationView from './MathIllustrationView';
 import { callGeminiAI, callGeminiWithFiles } from '../utils/gemini';
@@ -93,6 +95,10 @@ export default function PromptAssistantView({ apiKey, model, initialMode = 'conc
   const [posterError, setPosterError] = useState('');
   const [copiedPosterVi, setCopiedPosterVi] = useState(false);
   const [copiedPosterEn, setCopiedPosterEn] = useState(false);
+  const [posterRawText, setPosterRawText] = useState('');
+  const [posterImages, setPosterImages] = useState<Array<{ id: string; dataUrl: string; mimeType: string; name: string }>>([]);
+  const [isAnalyzingPosterInput, setIsAnalyzingPosterInput] = useState(false);
+  const posterImageInputRef = useRef<HTMLInputElement>(null);
 
   // ==========================================
   // STATE CHẾ ĐỘ 5: TẠO PROMPT VIDEO AI TỪ NỘI DUNG
@@ -320,166 +326,189 @@ Hãy xuất thẳng bản Prompt hoàn chỉnh này bằng tiếng Việt (có c
   // =========================================================================
   // XỬ LÝ 3: SINH PROMPT POSTER THÔNG BÁO
   // =========================================================================
-  const POSTER_PRESETS: Array<{
-    id: string;
-    label: string;
-    title: string;
-    subtitle: string;
-    organizer: string;
-    details: string;
-    style: 'modern' | 'dynamic' | 'ceremonial' | 'scitech' | 'vintage';
-    ratio: 'portrait_3_4' | 'landscape_16_9' | 'square_1_1';
-    color: string;
-  }> = [
-    {
-      id: 'khaigiang',
-      label: '🔔 Khai giảng',
-      title: 'LỄ KHAI GIẢNG NĂM HỌC MỚI 2026 - 2027',
-      subtitle: 'Vững bước tương lai - Khát vọng vươn xa',
-      organizer: 'Trường THPT Lê Hoàng Chiếu',
-      details: 'Thời gian: 07h00 ngày 05/09/2026 tại Sân trường chính. Thành phần: Toàn thể Cán bộ, Giáo viên và Học sinh các khối 10, 11, 12.',
-      style: 'ceremonial',
-      ratio: 'portrait_3_4',
-      color: 'Đỏ cờ & Vàng rực rỡ (Khai mạc, lễ hội truyền thống)',
-    },
-    {
-      id: 'stem',
-      label: '🚀 Hội thi STEM',
-      title: 'NGÀY HỘI KHOA HỌC & SÁNG TẠO STEM EXPO',
-      subtitle: 'Khám phá tri thức - Kiến tạo tương lai',
-      organizer: 'Câu Lạc Bộ STEM & Đoàn Thanh Niên',
-      details: 'Thi đấu xe robot dò đường, triển lãm mô hình năng lượng xanh, lập trình AI và thí nghiệm khoa học vui. 08h00 ngày 26/03 tại Hội trường A.',
-      style: 'scitech',
-      ratio: 'portrait_3_4',
-      color: 'Xanh Cyan & Tím Neon (Công nghệ STEM, Futuristic)',
-    },
-    {
-      id: '2011',
-      label: '💐 Tri ân 20/11',
-      title: 'LỄ KỶ NIỆM NGÀY NHÀ GIÁO VIỆT NAM 20/11',
-      subtitle: 'Người thầy - Người thắp sáng ước mơ',
-      organizer: 'Ban Giám Hiệu & Công Đoàn Trường',
-      details: 'Chương trình ca múa nhạc tri ân, vinh danh giáo viên dạy giỏi tiêu biểu và triển lãm báo tường học sinh các chi đoàn.',
-      style: 'modern',
-      ratio: 'portrait_3_4',
-      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
-    },
-    {
-      id: 'hsg',
-      label: '🏆 Tuyên dương HSG',
-      title: 'LỄ TUYÊN DƯƠNG HỌC SINH GIỎI & TRAO HỌC BỔNG TÀI NĂNG',
-      subtitle: 'Tỏa sáng tài năng - Tự hào mái trường',
-      organizer: 'Hội Khuyến Học & Ban Thi Đua Khen Thưởng',
-      details: 'Khen thưởng học sinh đạt giải Kỳ thi Học sinh Giỏi cấp Tỉnh, học sinh đỗ thủ khoa và gương học tập vượt khó tiêu biểu.',
-      style: 'ceremonial',
-      ratio: 'portrait_3_4',
-      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
-    },
-    {
-      id: 'rungchuong',
-      label: '🔔 Rung Chuông Vàng',
-      title: 'HỘI THI RUNG CHUÔNG VÀNG TRI THỨC',
-      subtitle: 'Chinh phục đỉnh cao - Khẳng định bản lĩnh',
-      organizer: 'Đoàn Trường & Tổ Chuyên Môn Toán - Tin',
-      details: 'Cuộc thi đấu trí liên môn gồm 100 thí sinh xuất sắc nhất các khối lớp. Phần thưởng giá trị và cúp vô địch Rung Chuông Vàng.',
-      style: 'dynamic',
-      ratio: 'portrait_3_4',
-      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
-    },
-    {
-      id: 'tuyensinh',
-      label: '📢 Thông báo Tuyển sinh',
-      title: 'THÔNG BÁO TUYỂN SINH NĂM HỌC 2026 - 2027',
-      subtitle: 'Môi trường học tập hiện đại - Chắp cánh ước mơ',
-      organizer: 'Hội Đồng Tuyển Sinh Nhà Trường',
-      details: 'Nhận hồ sơ trực tuyến và trực tiếp từ ngày 01/06 đến 20/06/2026. Học bổng ưu đãi dành cho thí sinh đạt thành tích cao. Liên hệ Văn phòng Tuyển sinh.',
-      style: 'modern',
-      ratio: 'portrait_3_4',
-      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
-    },
-    {
-      id: 'hoikhoe',
-      label: '⚽ Hội khỏe Phù Đổng',
-      title: 'HỘI KHỎE PHÙ ĐỔNG & GIẢI THỂ THAO HỌC ĐƯỜNG',
-      subtitle: 'Khỏe để học tập - Khỏe để kiến thiết đất nước',
-      organizer: 'Tổ Thể Dục & Đoàn Thanh Niên',
-      details: 'Các nội dung thi đấu: Bóng đá nam/nữ, Cầu lông, Bóng chuyền, Điền kinh và Kéo co. Khai mạc 07h30 thứ Bảy tại Sân vận động trường.',
-      style: 'dynamic',
-      ratio: 'portrait_3_4',
-      color: 'Đỏ cờ & Vàng rực rỡ (Khai mạc, lễ hội truyền thống)',
-    },
-    {
-      id: 'docsach',
-      label: '📚 Ngày hội Đọc sách',
-      title: 'NGÀY HỘI SÁCH & VĂN HÓA ĐỌC 21/4',
-      subtitle: 'Mở trang sách - Mở tương lai',
-      organizer: 'Thư Viện Trường & Tổ Ngữ Văn',
-      details: 'Trưng bày 1.000 đầu sách hay, thi giới thiệu sách theo chủ đề, góc đổi sách cũ lấy sách mới. Thời gian: 08h00 ngày 21/04 tại Sân thư viện.',
-      style: 'vintage',
-      ratio: 'portrait_3_4',
-      color: 'Xanh lá cây & Trắng (Thân thiện, Môi trường)',
-    },
-    {
-      id: 'vannghe',
-      label: '🎤 Hội diễn Văn nghệ',
-      title: 'HỘI DIỄN VĂN NGHỆ CHÀO MỪNG NGÀY LỄ LỚN',
-      subtitle: 'Giai điệu tuổi hồng - Khát vọng thanh xuân',
-      organizer: 'Ban Văn Thể & Đoàn Trường',
-      details: 'Đêm chung kết với 15 tiết mục ca múa nhạc đặc sắc nhất từ các chi đoàn. Thời gian: 19h00 tối thứ Sáu tại Sân khấu ngoài trời.',
-      style: 'ceremonial',
-      ratio: 'portrait_3_4',
-      color: 'Xanh Cyan & Tím Neon (Công nghệ STEM, Futuristic)',
-    },
-    {
-      id: 'truongthanh',
-      label: '🎓 Tri ân & Trưởng thành',
-      title: 'LỄ TRI ÂN VÀ TRƯỞNG THÀNH KHỐI 12',
-      subtitle: 'Khi tôi 18 - Lưu giữ thanh xuân, vững bước vào đời',
-      organizer: 'Ban Giám Hiệu & Ban Đại Diện Cha Mẹ Học Sinh',
-      details: 'Khoảnh khắc tri ân cha mẹ, thầy cô và ký ức tuổi học trò trước kỳ thi Tốt nghiệp THPT. Thời gian: 18h30 ngày 28/05 tại Hội trường lớn.',
-      style: 'ceremonial',
-      ratio: 'portrait_3_4',
-      color: 'Xanh navy & Vàng gold (Trang trọng, vinh danh)',
-    },
-    {
-      id: 'hoitrai',
-      label: '🏕️ Hội trại 26/3',
-      title: 'HỘI TRẠI TRUYỀN THỐNG THANH NIÊN 26/3',
-      subtitle: 'Tuổi trẻ sáng tạo - Xung kích - Tình nguyện',
-      organizer: 'Đoàn TNCS Hồ Chí Minh Nhà Trường',
-      details: 'Thi dựng cổng trại đẹp, trò chơi dân gian, gian hàng ẩm thực và đêm lửa trại truyền thống. Thời gian: 25 - 26/03 tại Khuôn viên trường.',
-      style: 'dynamic',
-      ratio: 'portrait_3_4',
-      color: 'Xanh lá cây & Trắng (Thân thiện, Môi trường)',
-    },
-    {
-      id: 'thongbao_thi',
-      label: '📋 Thông báo Lịch thi / Họp PHHS',
-      title: 'THÔNG BÁO KẾ HOẠCH KIỂM TRA HỌC KỲ & HỌP PHỤ HUYNH',
-      subtitle: 'Chủ động ôn tập - Tự tin bứt phá điểm số',
-      organizer: 'Ban Chuyên Môn Nhà Trường',
-      details: 'Thời gian kiểm tra: từ ngày 15/12 đến 20/12. Học sinh có mặt trước giờ thi 15 phút, mang đầy đủ thẻ học sinh và dụng cụ học tập theo quy định.',
-      style: 'modern',
-      ratio: 'portrait_3_4',
-      color: 'Xanh dương & Cam (Trẻ trung, hiện đại)',
-    },
-  ];
+  const getPosterStyleAndRatio = () => {
+    let styleText = '';
+    if (posterStyle === 'modern') {
+      styleText = 'PHONG CÁCH: HIỆN ĐẠI & TỐI GIẢN (Modern Minimalist Graphic Poster). Bố cục tinh tế, mảng màu phẳng thanh lịch, khoảng trống thoáng đãng cho Typography, chuẩn đồ họa truyền thông học đường cao cấp.';
+    } else if (posterStyle === 'dynamic') {
+      styleText = 'PHONG CÁCH: TRẺ TRUNG & NĂNG ĐỘNG (Dynamic Teen & Student Vibes). Họa tiết hình học sinh động, năng lượng tích cực, phong cách thể thao, hoạt động ngoại khóa, màu sắc tươi sáng.';
+    } else if (posterStyle === 'ceremonial') {
+      styleText = 'PHONG CÁCH: TRANG TRỌNG & LỄ HỘI VINH DANH (Formal & Ceremonial Luxury). Rực rỡ ánh hào quang, phông nền hoàng gia/sân khấu trang nghiêm, dải ruy băng, ánh sáng vàng kim vinh quang.';
+    } else if (posterStyle === 'scitech') {
+      styleText = 'PHONG CÁCH: KHOA HỌC & CÔNG NGHỆ STEM (Futuristic Sci-Tech & STEM Expo). Đồ họa vi mạch, đường lưới không gian 3D, hạt photon phát sáng, robot, công nghệ vũ trụ và toán học hiện đại.';
+    } else {
+      styleText = 'PHONG CÁCH: PHẤN BẢNG & HỌC ĐƯỜNG TRUYỀN THỐNG (Vintage Chalkboard Heritage). Nét vẽ phấn màu trên bảng đen, hoa phượng, trang vở học trò, hoài niệm và ấm áp tình thầy trò.';
+    }
 
-  const applyPosterPreset = (id: string) => {
-    const preset = POSTER_PRESETS.find(p => p.id === id);
-    if (!preset) return;
-    setPosterTitle(preset.title);
-    setPosterSubtitle(preset.subtitle);
-    setPosterOrganizer(preset.organizer);
-    setPosterDetails(preset.details);
-    setPosterStyle(preset.style);
-    setPosterAspectRatio(preset.ratio);
-    setPosterColorTheme(preset.color);
+    let ratioText = 'Tỉ lệ khung hình: Dọc (Portrait 3:4 hoặc 9:16) - Dành cho in Poster A3/A4 và Standee sân trường';
+    let arTag = '--ar 3:4';
+    if (posterAspectRatio === 'landscape_16_9') {
+      ratioText = 'Tỉ lệ khung hình: Ngang (Landscape 16:9) - Dành cho màn hình LED sân khấu, Backdrop và Banner Website';
+      arTag = '--ar 16:9';
+    } else if (posterAspectRatio === 'square_1_1') {
+      ratioText = 'Tỉ lệ khung hình: Vuông (Square 1:1) - Dành cho đăng bài Facebook Fanpage, Zalo OA';
+      arTag = '--ar 1:1';
+    }
+
+    return { styleText, ratioText, arTag };
+  };
+
+  const readPosterImageFile = (file: File): Promise<{ id: string; dataUrl: string; mimeType: string; name: string }> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          dataUrl: String(reader.result || ''),
+          mimeType: file.type || 'image/png',
+          name: file.name || 'pasted-image.png',
+        });
+      };
+      reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh đã chọn.'));
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handlePosterPaste = async (e: React.ClipboardEvent<HTMLTextAreaElement | HTMLDivElement>) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageItems = items.filter(item => item.type.startsWith('image/'));
+    if (imageItems.length === 0) return;
+
+    e.preventDefault();
+    try {
+      const files = imageItems
+        .map(item => item.getAsFile())
+        .filter((f): f is File => Boolean(f));
+      if (files.length === 0) return;
+
+      const loaded = await Promise.all(files.map(readPosterImageFile));
+      setPosterImages(prev => [...prev, ...loaded].slice(0, 4));
+      setPosterError('');
+    } catch (err: any) {
+      setPosterError(err?.message || 'Không thể dán ảnh từ clipboard.');
+    }
+  };
+
+  const handlePosterImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+
+    try {
+      const loaded = await Promise.all(files.map(readPosterImageFile));
+      setPosterImages(prev => [...prev, ...loaded].slice(0, 4));
+      setPosterError('');
+    } catch (err: any) {
+      setPosterError(err?.message || 'Không thể tải ảnh lên.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleAnalyzePosterInput = async () => {
+    if (!posterRawText.trim() && posterImages.length === 0) {
+      setPosterError('Vui lòng dán nội dung thông báo dạng text hoặc ảnh chụp vào ô phía trên.');
+      return;
+    }
+    if (!apiKey) {
+      setPosterError('Vui lòng cấu hình API Key ở góc trên cùng bên phải trước khi sử dụng.');
+      return;
+    }
+
+    setIsAnalyzingPosterInput(true);
+    setPosterError('');
+    setPosterDesignConcept('');
+    setPosterPromptVi('');
+    setPosterPromptEn('');
+
+    try {
+      const { styleText, ratioText, arTag } = getPosterStyleAndRatio();
+      const filesInput = posterImages.map(img => ({
+        base64: img.dataUrl,
+        mimeType: img.mimeType,
+      }));
+
+      const promptToAi = `Bạn là Giám đốc Nghệ thuật Đồ họa (Graphic Art Director) và Chuyên gia Prompt Engineering hàng đầu về thiết kế Poster thông báo học đường & sự kiện.
+
+NGƯỜI DÙNG VỪA DÁN NỘI DUNG CẦN THÔNG BÁO (${posterImages.length > 0 ? `${posterImages.length} hình ảnh đính kèm` : 'không có ảnh'}${posterRawText.trim() ? ' và văn bản thô' : ''}):
+${posterRawText.trim() ? `"""\n${posterRawText.trim()}\n"""` : '(Không có văn bản đi kèm, hãy đọc toàn bộ nội dung chữ & bố cục từ hình ảnh đính kèm)'}
+
+CẤU HÌNH MONG MUỐN HIỆN TẠI:
+- ${styleText}
+- TONE MÀU CHỦ ĐẠO: "${posterColorTheme}"
+- ${ratioText}
+
+NHIỆM VỤ CỦA BẠN:
+1. Đọc kỹ toàn bộ nội dung thông báo từ ảnh và/hoặc văn bản (OCR chính xác nếu là ảnh chụp văn bản/tin nhắn/công văn; nếu ảnh là poster mẫu thì phân tích cả bố cục thị giác của mẫu đó để tham khảo/cải tiến).
+2. Trích xuất thông tin có cấu trúc để điền vào form.
+3. Phân tích bố cục chi tiết (phân vùng Trên / Giữa / Dưới, phân tầng thị giác, khối thông tin, điểm nhấn) và viết hoàn chỉnh 2 câu lệnh Prompt (Tiếng Việt & Tiếng Anh) để tạo Poster chứa ĐẦY ĐỦ, CHÍNH XÁC nội dung chữ cần thông báo.
+
+HÃY XUẤT KẾT QUẢ THEO ĐÚNG 4 PHẦN SAU (giữ nguyên các thẻ tiêu đề trong ngoặc vuông):
+
+[TRÍCH XUẤT THÔNG TIN]:
+TIÊU ĐỀ CHÍNH: (Viết tiêu đề sự kiện/thông báo ngắn gọn, súc tích nhất)
+TIÊU ĐỀ PHỤ: (Slogan/khẩu hiệu hoặc dòng dẫn, nếu không có thì để trống)
+ĐƠN VỊ TỔ CHỨC: (Tên trường/đoàn thể/ban tổ chức, nếu không có thì để trống)
+CHI TIẾT: (Tóm tắt đầy đủ thời gian, địa điểm, đối tượng, lưu ý quan trọng từ thông báo)
+
+[PHẦN 1: Ý TƯỞNG THIẾT KẾ & BỐ CỤC THỊ GIÁC]:
+(Phân tích chi tiết bố cục Poster: Vùng Header trên cùng đặt gì, Vùng trung tâm đặt tiêu đề & hình minh họa gì, Vùng nội dung chi tiết chia cột/thẻ thông tin ra sao, Vùng Footer dưới cùng đặt thông tin liên hệ/đơn vị tổ chức thế nào, phối màu và Typography để thông báo dễ đọc nhất).
+
+[PHẦN 2: CÂU LỆNH PROMPT TIẾNG VIỆT]:
+(Một đoạn prompt tiếng Việt hoàn chỉnh, miêu tả rõ bố cục từng vùng, bối cảnh, hình minh họa, ánh sáng, bảng màu VÀ BẮT BUỘC yêu cầu AI hiển thị chính xác toàn bộ các dòng chữ thông báo tiếng Việt đã trích xuất ở trên lên poster, không sai chính tả, bố cục cân đối).
+
+[PHẦN 3: CÂU LỆNH PROMPT TIẾNG ANH CHUYÊN NGHIỆP]:
+(Đoạn prompt tiếng Anh tối ưu cho Midjourney / DALL-E 3 / Flux / Canva AI với mô tả bố cục layout rõ ràng, hierarchy typography, kèm nội dung chữ tiếng Việt cần hiển thị chính xác trong dấu ngoặc kép, lighting, 8k resolution, professional graphic poster design ${arTag}).`;
+
+      const fullText = await callGeminiWithFiles(promptToAi, filesInput, {
+        model: model || 'gemini-3.8-flash',
+        apiKey,
+      });
+
+      const extractMatch = fullText.match(/\[TRÍCH XUẤT THÔNG TIN:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 1|$)/i);
+      if (extractMatch) {
+        const block = extractMatch[1];
+        const titleM = block.match(/TIÊU ĐỀ CHÍNH:\s*(.*)/i);
+        const subM = block.match(/TIÊU ĐỀ PHỤ:\s*(.*)/i);
+        const orgM = block.match(/ĐƠN VỊ TỔ CHỨC:\s*(.*)/i);
+        const detM = block.match(/CHI TIẾT:\s*([\s\S]*?)$/i);
+
+        const cleanVal = (v?: string) => {
+          const s = (v || '').trim().replace(/^["']|["']$/g, '');
+          return /^(không có|trống|none|n\/a|\(trống\))$/i.test(s) ? '' : s;
+        };
+
+        const extractedTitle = cleanVal(titleM?.[1]);
+        const extractedSub = cleanVal(subM?.[1]);
+        const extractedOrg = cleanVal(orgM?.[1]);
+        const extractedDet = cleanVal(detM?.[1]);
+
+        if (extractedTitle) setPosterTitle(extractedTitle);
+        setPosterSubtitle(extractedSub);
+        setPosterOrganizer(extractedOrg);
+        if (extractedDet) setPosterDetails(extractedDet);
+      }
+
+      const part1Match = fullText.match(/\[PHẦN 1:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 2|$)/i);
+      const part2Match = fullText.match(/\[PHẦN 2:?[^\]]*\]([\s\S]*?)(?=\[PHẦN 3|$)/i);
+      const part3Match = fullText.match(/\[PHẦN 3:?[^\]]*\]([\s\S]*?)$/i);
+
+      setPosterDesignConcept(part1Match ? part1Match[1].trim() : '');
+      setPosterPromptVi(part2Match ? part2Match[1].trim() : fullText.trim());
+      setPosterPromptEn(part3Match ? part3Match[1].trim() : '');
+    } catch (err: any) {
+      setPosterError(err?.message || 'Có lỗi xảy ra khi phân tích nội dung thông báo.');
+    } finally {
+      setIsAnalyzingPosterInput(false);
+    }
   };
 
   const handleGeneratePosterPrompt = async () => {
     if (!posterTitle.trim()) {
-      setPosterError('Vui lòng nhập Tiêu đề chính của sự kiện hoặc thông báo.');
+      if (posterRawText.trim() || posterImages.length > 0) {
+        await handleAnalyzePosterInput();
+        return;
+      }
+      setPosterError('Vui lòng nhập Tiêu đề chính hoặc dán nội dung thông báo (ảnh/text) ở phía trên.');
       return;
     }
     if (!apiKey) {
@@ -494,28 +523,7 @@ Hãy xuất thẳng bản Prompt hoàn chỉnh này bằng tiếng Việt (có c
     setPosterPromptEn('');
 
     try {
-      let styleText = '';
-      if (posterStyle === 'modern') {
-        styleText = 'PHONG CÁCH: HIỆN ĐẠI & TỐI GIẢN (Modern Minimalist Graphic Poster). Bố cục tinh tế, mảng màu phẳng thanh lịch, khoảng trống thoáng đãng cho Typography, chuẩn đồ họa truyền thông học đường cao cấp.';
-      } else if (posterStyle === 'dynamic') {
-        styleText = 'PHONG CÁCH: TRẺ TRUNG & NĂNG ĐỘNG (Dynamic Teen & Student Vibes). Họa tiết hình học sinh động, năng lượng tích cực, phong cách thể thao, hoạt động ngoại khóa, màu sắc tươi sáng.';
-      } else if (posterStyle === 'ceremonial') {
-        styleText = 'PHONG CÁCH: TRANG TRỌNG & LỄ HỘI VINH DANH (Formal & Ceremonial Luxury). Rực rỡ ánh hào quang, phông nền hoàng gia/sân khấu trang nghiêm, dải ruy băng, ánh sáng vàng kim vinh quang.';
-      } else if (posterStyle === 'scitech') {
-        styleText = 'PHONG CÁCH: KHOA HỌC & CÔNG NGHỆ STEM (Futuristic Sci-Tech & STEM Expo). Đồ họa vi mạch, đường lưới không gian 3D, hạt photon phát sáng, robot, công nghệ vũ trụ và toán học hiện đại.';
-      } else {
-        styleText = 'PHONG CÁCH: PHẤN BẢNG & HỌC ĐƯỜNG TRUYỀN THỐNG (Vintage Chalkboard Heritage). Nét vẽ phấn màu trên bảng đen, hoa phượng, trang vở học trò, hoài niệm và ấm áp tình thầy trò.';
-      }
-
-      let ratioText = 'Tỉ lệ khung hình: Dọc (Portrait 3:4 hoặc 9:16) - Dành cho in Poster A3/A4 và Standee sân trường';
-      let arTag = '--ar 3:4';
-      if (posterAspectRatio === 'landscape_16_9') {
-        ratioText = 'Tỉ lệ khung hình: Ngang (Landscape 16:9) - Dành cho màn hình LED sân khấu, Backdrop và Banner Website';
-        arTag = '--ar 16:9';
-      } else if (posterAspectRatio === 'square_1_1') {
-        ratioText = 'Tỉ lệ khung hình: Vuông (Square 1:1) - Dành cho đăng bài Facebook Fanpage, Zalo OA';
-        arTag = '--ar 1:1';
-      }
+      const { styleText, ratioText, arTag } = getPosterStyleAndRatio();
 
       const promptToAi = `Bạn là Giám đốc Nghệ thuật Đồ họa (Graphic Art Director) và Chuyên gia Prompt Engineering hàng đầu thế giới về thiết kế Poster học đường, biểu trưng sự kiện giáo dục (School Event & Announcement Poster).
 Thông tin sự kiện do giáo viên cung cấp:
@@ -1225,23 +1233,101 @@ HÃY XUẤT RA ĐÚNG 3 PHẦN THEO FORMAT SAU:
               </span>
             </div>
 
-            {/* Mẫu sự kiện nhanh */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
-                Chọn nhanh mẫu sự kiện phổ biến:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {POSTER_PRESETS.map(item => (
+            {/* Dán nhanh nội dung thông báo dạng Ảnh hoặc Text */}
+            <div
+              onPaste={handlePosterPaste}
+              className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-50/90 to-orange-50/70 dark:from-amber-950/30 dark:to-orange-950/20 border border-amber-200/90 dark:border-amber-800/70 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                  <ClipboardPaste className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  Dán nhanh thông báo (Ảnh / Text)
+                </span>
+                <div className="flex items-center gap-1.5">
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => applyPosterPreset(item.id)}
-                    className="text-[11px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800 transition font-medium cursor-pointer"
+                    onClick={() => posterImageInputRef.current?.click()}
+                    className="text-[11px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-slate-700 border border-amber-200 dark:border-amber-700 transition font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    {item.label}
+                    <Upload className="w-3 h-3" />
+                    <span>Chọn ảnh</span>
                   </button>
-                ))}
+                  {(posterRawText || posterImages.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPosterRawText('');
+                        setPosterImages([]);
+                      }}
+                      className="text-[11px] px-2 py-1 rounded-lg bg-white/80 dark:bg-slate-800 text-slate-500 hover:text-rose-600 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                      title="Xóa nội dung đã dán"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={posterImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handlePosterImageUpload}
+                  className="hidden"
+                />
               </div>
+
+              <textarea
+                value={posterRawText}
+                onChange={e => setPosterRawText(e.target.value)}
+                onPaste={handlePosterPaste}
+                placeholder="Dán (Ctrl+V) ảnh chụp hoặc đoạn văn bản thông báo vào đây... Mẹo: Nhấn Windows + Shift + S để chụp nhanh vùng văn bản/poster mẫu rồi Ctrl+V dán trực tiếp vào ô này!"
+                rows={3}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-white/90 dark:bg-slate-900 border border-amber-200/80 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-800 dark:text-slate-100 placeholder-slate-400 resize-y"
+              />
+              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 leading-snug">
+                💡 Mẹo nhanh: Nhấn <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 font-semibold text-[10px]">Windows</kbd> + <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 font-semibold text-[10px]">Shift</kbd> + <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 font-semibold text-[10px]">S</kbd> để khoanh vùng văn bản/ảnh cần thông báo, sau đó nhấn <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 font-semibold text-[10px]">Ctrl</kbd> + <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 font-semibold text-[10px]">V</kbd> dán vào đây.
+              </p>
+
+              {posterImages.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {posterImages.map(img => (
+                    <div key={img.id} className="relative group">
+                      <img
+                        src={img.dataUrl}
+                        alt={img.name}
+                        className="h-16 w-auto max-w-[120px] rounded-xl object-cover border border-amber-300 dark:border-amber-700 shadow-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPosterImages(prev => prev.filter(item => item.id !== img.id))}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer"
+                        title="Xóa ảnh này"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleAnalyzePosterInput}
+                disabled={isAnalyzingPosterInput || isGeneratingPoster || (!posterRawText.trim() && posterImages.length === 0)}
+                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAnalyzingPosterInput ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>AI đang đọc nội dung & phân tích bố cục...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+                    <span>AI Phân Tích Bố Cục & Viết Lệnh Ngay</span>
+                  </>
+                )}
+              </button>
             </div>
 
             {/* Tiêu đề chính */}
@@ -1362,7 +1448,7 @@ HÃY XUẤT RA ĐÚNG 3 PHẦN THEO FORMAT SAU:
 
             <button
               onClick={handleGeneratePosterPrompt}
-              disabled={isGeneratingPoster}
+              disabled={isGeneratingPoster || isAnalyzingPosterInput}
               className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isGeneratingPoster ? (
@@ -1459,7 +1545,7 @@ HÃY XUẤT RA ĐÚNG 3 PHẦN THEO FORMAT SAU:
                   Chưa có câu lệnh Prompt Poster nào
                 </h4>
                 <p className="text-xs text-slate-400 mt-1 max-w-sm">
-                  Chọn mẫu sự kiện hoặc nhập thông tin ở cột bên trái và bấm <strong>"Tạo Prompt Poster Thông Báo Bằng AI"</strong> để tạo câu lệnh thiết kế đồ họa chuyên nghiệp.
+                  Dán nội dung thông báo (ảnh/text) hoặc nhập thông tin ở cột bên trái và bấm <strong>"Tạo Prompt Poster Thông Báo Bằng AI"</strong> để tạo câu lệnh thiết kế đồ họa chuyên nghiệp.
                 </p>
               </div>
             )}
